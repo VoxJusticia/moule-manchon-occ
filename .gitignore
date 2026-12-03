@@ -17,3 +17,6 @@ projet*.json
 # notes et essais locaux
 tests/
 ETAT_TRAVAUX.md
+
+# icône générée par moule_manchon.raccourci
+moule_manchon/icone.ico

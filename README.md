@@ -43,6 +43,15 @@ python -m venv .venv
 
 Double-cliquer sur **`Lancer l'application.bat`** (ou `.venv\Scripts\python -m moule_manchon.app`).
 
+Pour l'utiliser comme une application de bureau (icône sur le Bureau et dans le menu Démarrer, sans
+fenêtre de console), lancer une fois :
+
+```
+.venv\Scripts\python -m moule_manchon.raccourci
+```
+
+Le raccourci peut ensuite être épinglé à la barre des tâches (clic droit > Épingler).
+
 - Panneau de gauche : fichier et axe vertical, coupe et plan de joint, silicone et zones, point
   d'injection, moule, air, vis, cadre, congés, calcul. Les groupes se replient en cliquant sur leur titre.
 - Vue 3D : clic gauche + glisser pour tourner, molette pour zoomer. Pour placer un point (contour d'une
