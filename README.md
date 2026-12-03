@@ -10,6 +10,11 @@ génère :
 Le silicone peut avoir une épaisseur variable (épaisseur de base plus des zones plus épaisses tracées sur
 la peau). Les pièces sortent en STEP (solides valides) et en STL.
 
+**Sans rien installer : [essayer la version web (v0) dans le navigateur](https://voxjusticia.github.io/moule-manchon-occ/).**
+C'est la version de départ : elle épaissit en déplaçant la peau le long de ses normales, sans le vrai
+décalage ni la CAO native de la version Python. Le scan reste sur votre ordinateur, rien n'est envoyé.
+Son code est sur la branche [`gh-pages`](https://github.com/VoxJusticia/moule-manchon-occ/tree/gh-pages).
+
 C'est un outil qui me manquait pour mon propre travail. Je le partage tel quel, au cas où il serait utile
 à quelqu'un.
 
