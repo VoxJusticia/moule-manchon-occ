@@ -1,0 +1,8 @@
+cadquery-ocp>=8.0
+numpy
+scipy
+scikit-image
+shapely>=2.0
+pyvista
+pyvistaqt
+PySide6

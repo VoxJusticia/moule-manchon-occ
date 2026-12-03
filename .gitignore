@@ -1,0 +1,19 @@
+# environnement et caches
+.venv/
+__pycache__/
+*.pyc
+.cache/
+
+# résultats et données (scans, pièces générées) : jamais dans le dépôt
+sortie/
+*.step
+*.stp
+*.stl
+*.3mf
+*.brep
+*.npz
+projet*.json
+
+# notes et essais locaux
+tests/
+ETAT_TRAVAUX.md
