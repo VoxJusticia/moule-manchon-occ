@@ -102,40 +102,58 @@ PIECES = [("moule_moignon", "Noyau", "#d9c3a5"), ("moule_final_A", "Demi-moule A
           ("moule_final_B", "Demi-moule B", "#b9d6a8"), ("liner", "Liner (silicone)", "#e8a0b4")]
 
 
+def _draw_icon(g, k):
+    """Main de prothèse robotique, très simplifiée (grille 64 × 64)."""
+    R = QtCore.QRectF
+    g.setRenderHint(QtGui.QPainter.Antialiasing)
+    # fond
+    grad = QtGui.QLinearGradient(0, 0, 0, 64 * k)
+    grad.setColorAt(0, QtGui.QColor("#2f6db0"))
+    grad.setColorAt(1, QtGui.QColor("#173459"))
+    g.setPen(QtCore.Qt.NoPen)
+    g.setBrush(grad)
+    g.drawRoundedRect(R(1 * k, 1 * k, 62 * k, 62 * k), 13 * k, 13 * k)
+    metal, dark, accent = QtGui.QColor("#e6ebf2"), QtGui.QColor("#7f93ad"), QtGui.QColor("#5fe0ff")
+    # avant-bras (s'affine vers le poignet) + bagues
+    arm = QtGui.QPolygonF([QtCore.QPointF(x * k, y * k) for x, y in ((22, 63), (42, 63), (39, 43), (25, 43))])
+    g.setBrush(QtGui.QColor("#c3cedb"))
+    g.drawPolygon(arm)
+    g.setBrush(dark)
+    g.drawRect(R(23.2 * k, 52 * k, 17.6 * k, 2.6 * k))
+    # poignet : articulation
+    g.setBrush(dark)
+    g.drawRoundedRect(R(24 * k, 37.5 * k, 16 * k, 6.5 * k), 3 * k, 3 * k)
+    g.setBrush(accent)
+    g.drawEllipse(QtCore.QPointF(32 * k, 40.75 * k), 2.1 * k, 2.1 * k)
+    # paume
+    g.setBrush(metal)
+    g.drawRoundedRect(R(21 * k, 23 * k, 22 * k, 15.5 * k), 4 * k, 4 * k)
+    # doigts (deux phalanges chacun)
+    for x, top in ((21.2, 11.5), (26.8, 8), (32.4, 9), (38.0, 13)):
+        g.setBrush(metal)
+        g.drawRoundedRect(R(x * k, top * k, 4.8 * k, (25 - top) * k), 2.4 * k, 2.4 * k)
+        g.setBrush(dark)
+        mid = top + (25 - top) * 0.45
+        g.drawRect(R(x * k, mid * k, 4.8 * k, 1.3 * k))
+    # pouce, incliné vers l'extérieur
+    g.save()
+    g.translate(24 * k, 32.5 * k)
+    g.rotate(-50)
+    g.setBrush(metal)
+    g.drawRoundedRect(R(-2.6 * k, -13 * k, 5.2 * k, 13.5 * k), 2.6 * k, 2.6 * k)
+    g.setBrush(dark)
+    g.drawRect(R(-2.6 * k, -7.5 * k, 5.2 * k, 1.3 * k))
+    g.restore()
+
+
 def make_icon():
-    """Icône dessinée (pas de fichier) : moule ouvert autour d'un moignon."""
+    """Icône de l'application (dessinée, sans fichier) : main de prothèse robotique simplifiée."""
     icon = QtGui.QIcon()
     for n in (16, 24, 32, 48, 64, 128, 256):
         pm = QtGui.QPixmap(n, n)
         pm.fill(QtCore.Qt.transparent)
         g = QtGui.QPainter(pm)
-        g.setRenderHint(QtGui.QPainter.Antialiasing)
-        k = n / 64
-        g.setPen(QtCore.Qt.NoPen)
-        g.setBrush(QtGui.QColor("#2d4f7c"))
-        g.drawRoundedRect(QtCore.QRectF(1 * k, 1 * k, 62 * k, 62 * k), 12 * k, 12 * k)
-        # deux demi-moules
-        g.setBrush(QtGui.QColor("#9fb8d6"))
-        g.drawRoundedRect(QtCore.QRectF(8 * k, 12 * k, 14 * k, 42 * k), 3 * k, 3 * k)
-        g.setBrush(QtGui.QColor("#b9d6a8"))
-        g.drawRoundedRect(QtCore.QRectF(42 * k, 12 * k, 14 * k, 42 * k), 3 * k, 3 * k)
-        # liner (rose) puis moignon (beige)
-        path = QtGui.QPainterPath()
-        path.moveTo(22 * k, 54 * k)
-        path.lineTo(22 * k, 26 * k)
-        path.cubicTo(22 * k, 8 * k, 42 * k, 8 * k, 42 * k, 26 * k)
-        path.lineTo(42 * k, 54 * k)
-        path.closeSubpath()
-        g.setBrush(QtGui.QColor("#e8a0b4"))
-        g.drawPath(path)
-        path2 = QtGui.QPainterPath()
-        path2.moveTo(26 * k, 54 * k)
-        path2.lineTo(26 * k, 27 * k)
-        path2.cubicTo(26 * k, 14 * k, 38 * k, 14 * k, 38 * k, 27 * k)
-        path2.lineTo(38 * k, 54 * k)
-        path2.closeSubpath()
-        g.setBrush(QtGui.QColor("#d9c3a5"))
-        g.drawPath(path2)
+        _draw_icon(g, n / 64)
         g.end()
         icon.addPixmap(pm)
     return icon
