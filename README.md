@@ -45,9 +45,12 @@ Double-cliquer sur **`Lancer l'application.bat`** (ou `.venv\Scripts\python -m m
 
 - Panneau de gauche : fichier et axe vertical, coupe et plan de joint, silicone et zones, point
   d'injection, moule, air, vis, cadre, congés, calcul. Les groupes se replient en cliquant sur leur titre.
-- Vue 3D : clic gauche + glisser pour tourner, molette pour zoomer, clic droit pour placer un point
-  (points d'une zone, région à épaissir, point d'injection).
-- Aperçu : plan de coupe, contour de la section, support, plan de joint, carte des épaisseurs.
+- Vue 3D : clic gauche + glisser pour tourner, molette pour zoomer. Pour placer un point (contour d'une
+  zone, région à épaissir, point d'injection) : choisir l'action, puis clic gauche **sans glisser** sur la
+  peau. La zone sélectionnée dans la liste est entourée en rouge ; son épaisseur se modifie directement.
+- Case « Ombres » : assombrit les creux et les angles pour mieux lire le relief.
+- Aperçu : plan de coupe, contour de la section, support, ergots (en rouge si le plan de joint les
+  coupe), plan de joint, carte des épaisseurs.
 - « Générer » : le calcul tourne dans un processus séparé, avec avancement, journal et bouton
   « Annuler ». À la fin : résumé et affichage des pièces.
 - Les réglages, zones et point d'injection s'enregistrent dans un projet `.json`.

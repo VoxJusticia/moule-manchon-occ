@@ -19,8 +19,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 import pyvista as pv
 from pyvistaqt import QtInteractor
 
+from scipy.spatial import cKDTree
+import vtk
+
 from . import zones as Z
-from .moule import DEFAULTS, MoldFrame, section_info
+from .moule import DEFAULTS, MoldFrame, section_info, ergot_feet, ergot_joint_check
 from .pipeline import load_skin, orient_up
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +38,7 @@ GROUPS = [
         ("ergH", "Hauteur ergot (mm)", "f"),
         ("ergZ", "Ergot : hauteur depuis le bas (mm)", "f"),
         ("ergClear", "Jeu ergot / poche (mm par face)", "f"),
+        ("ergFillet", "Congé du pied des ergots (mm)", "f"),
         ("baseClear", "Jeu support / logement (mm par face)", "f"),
         ("drainOn", "Rainure de drain", "b"),
         ("drainAngle", "Drain : angle (°)", "f"),
@@ -51,7 +55,7 @@ GROUPS = [
         ("tubeExt", "Tube : dépassement hors cadre (mm)", "f"),
         ("tubeSupport", "Renfort à 45° sous le tube", "b"),
         ("tubeFree", "Renfort : longueur libre au bout (mm)", "f"),
-        ("tubeSupportW", "Renfort : largeur (mm, 0 = auto)", "f"),
+        ("tubeSupportW", "Renfort : largeur (mm, 0 = Ø ext. du tube)", "f"),
     ]),
     ("Air sous pression", [
         ("airOn", "Trous d'air (un par demi-moule)", "b"),
@@ -70,8 +74,8 @@ GROUPS = [
     ("Cadre et plaque de joint", [
         ("plateT", "Plaque de joint (mm / demi-moule)", "f"),
         ("bottomT", "Fond (mm)", "f"),
-        ("frameWall", "Paroi du cadre (mm)", "f"),
-        ("frameLip", "Retour du cadre (mm)", "f"),
+        ("frameWall", "Cadre (poignées) : épaisseur (mm)", "f"),
+        ("frameLip", "Cadre : rebord de prise (mm)", "f"),
         ("frameGap", "Jeu coque / cadre (mm)", "f"),
         ("sideMargin", "Marge latérale (mm)", "f"),
         ("topMargin", "Marge en haut (mm)", "f"),
@@ -92,8 +96,49 @@ MILESTONES = [
     ("Export moule_final_A", 0.95), ("Export moule_final_B", 0.98), ("=== Moule ===", 1.0),
 ]
 
+SIGNED = {"partOffset", "drainAngle"}     # seules valeurs pouvant être négatives
+
 PIECES = [("moule_moignon", "Noyau", "#d9c3a5"), ("moule_final_A", "Demi-moule A", "#9fb8d6"),
           ("moule_final_B", "Demi-moule B", "#b9d6a8"), ("liner", "Liner (silicone)", "#e8a0b4")]
+
+
+def make_icon():
+    """Icône dessinée (pas de fichier) : moule ouvert autour d'un moignon."""
+    icon = QtGui.QIcon()
+    for n in (16, 24, 32, 48, 64, 128, 256):
+        pm = QtGui.QPixmap(n, n)
+        pm.fill(QtCore.Qt.transparent)
+        g = QtGui.QPainter(pm)
+        g.setRenderHint(QtGui.QPainter.Antialiasing)
+        k = n / 64
+        g.setPen(QtCore.Qt.NoPen)
+        g.setBrush(QtGui.QColor("#2d4f7c"))
+        g.drawRoundedRect(QtCore.QRectF(1 * k, 1 * k, 62 * k, 62 * k), 12 * k, 12 * k)
+        # deux demi-moules
+        g.setBrush(QtGui.QColor("#9fb8d6"))
+        g.drawRoundedRect(QtCore.QRectF(8 * k, 12 * k, 14 * k, 42 * k), 3 * k, 3 * k)
+        g.setBrush(QtGui.QColor("#b9d6a8"))
+        g.drawRoundedRect(QtCore.QRectF(42 * k, 12 * k, 14 * k, 42 * k), 3 * k, 3 * k)
+        # liner (rose) puis moignon (beige)
+        path = QtGui.QPainterPath()
+        path.moveTo(22 * k, 54 * k)
+        path.lineTo(22 * k, 26 * k)
+        path.cubicTo(22 * k, 8 * k, 42 * k, 8 * k, 42 * k, 26 * k)
+        path.lineTo(42 * k, 54 * k)
+        path.closeSubpath()
+        g.setBrush(QtGui.QColor("#e8a0b4"))
+        g.drawPath(path)
+        path2 = QtGui.QPainterPath()
+        path2.moveTo(26 * k, 54 * k)
+        path2.lineTo(26 * k, 27 * k)
+        path2.cubicTo(26 * k, 14 * k, 38 * k, 14 * k, 38 * k, 27 * k)
+        path2.lineTo(38 * k, 54 * k)
+        path2.closeSubpath()
+        g.setBrush(QtGui.QColor("#d9c3a5"))
+        g.drawPath(path2)
+        g.end()
+        icon.addPixmap(pm)
+    return icon
 
 
 def _poly(V, F):
@@ -126,6 +171,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.V0 = self.F = self.V = None
         self.G = None
         self.zones = []          # {points, thick, falloff, select}
+        self.zone_paths = []     # contour (indices de sommets) de chaque zone, pour l'affichage
+        self.T = None            # épaisseur de silicone par sommet (carte)
+        self.kd = self.vn = None
         self.cur_pts = []        # tracé en cours
         self.cur_path = None
         self.cur_lab = None
@@ -137,6 +185,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.result_dir = None
         self._build_ui()
         self._preview_timer = QtCore.QTimer(self, singleShot=True, interval=250, timeout=self.update_preview)
+        self._thick_timer = QtCore.QTimer(self, singleShot=True, interval=400, timeout=self.recompute_thickness)
 
     # ------------------------------------------------------------------ interface
     def _build_ui(self):
@@ -162,9 +211,13 @@ class MainWindow(QtWidgets.QMainWindow):
                          ("carte", "Carte des épaisseurs")] + [(k, l) for k, l, _ in PIECES]:
             cb = QtWidgets.QCheckBox(lab)
             cb.setChecked(key not in ("carte", "liner"))
-            cb.toggled.connect(self.refresh_layers)
+            cb.toggled.connect(self.refresh_skin if key == "carte" else self.refresh_layers)
             bar.addWidget(cb)
             self.layer_boxes[key] = cb
+        self.shadows = QtWidgets.QCheckBox("Ombres")
+        self.shadows.setChecked(True)
+        self.shadows.toggled.connect(self.setup_lights)
+        bar.addWidget(self.shadows)
         self.explode = QtWidgets.QCheckBox("Écarter")
         self.explode.toggled.connect(self.show_results)
         bar.addWidget(self.explode)
@@ -173,13 +226,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plotter = QtInteractor(right)
         self.plotter.set_background("#f4f5f7")
         self.plotter.add_axes()
+        self.setup_lights()
         rv.addWidget(self.plotter.interactor, 1)
         self.status = QtWidgets.QLabel("Ouvrir un STEP ou un STL du moignon.")
         self.status.setStyleSheet("padding:4px")
         rv.addWidget(self.status)
         split.addWidget(right)
         split.setSizes([430, 1070])
-        self.plotter.track_click_position(callback=self.on_right_click, side="right")
+        # placement des points : clic gauche SANS glisser (glisser = tourner la vue)
+        self._press = None
+        self.picker = vtk.vtkCellPicker()
+        self.picker.SetTolerance(0.0005)
+        self.picker.PickFromListOn()
+        # (le relâchement est avalé par l'interacteur VTK : pyvista l'écoute sur le style d'interaction)
+        self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_press)
+        self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_release)
 
         # --- groupes de paramètres
         self.fields = {}
@@ -226,10 +287,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
         g, f = self._group("Silicone")
         self.liner = self._num(DEFAULTS["liner"])
-        self.liner.valueChanged.connect(self.refresh_skin)
+        self.liner.setMinimum(0.1)
+        self.liner.valueChanged.connect(self.schedule_thickness)
         f.addRow("Épaisseur de base (mm)", self.liner)
         self.zone_thick = self._num(6.0)
-        f.addRow("Épaisseur de la nouvelle zone (mm)", self.zone_thick)
+        self.zone_thick.setMinimum(0.1)
+        self.zone_thick.setToolTip("Épaisseur de la zone sélectionnée dans la liste, ou de la prochaine zone")
+        self.zone_thick.valueChanged.connect(self._zone_thick_changed)
+        f.addRow("Épaisseur de la zone (mm)", self.zone_thick)
         row = QtWidgets.QHBoxLayout()
         self.btn_zone = QtWidgets.QPushButton("+ Nouvelle zone")
         self.btn_zone.clicked.connect(self.start_zone)
@@ -241,8 +306,13 @@ class MainWindow(QtWidgets.QMainWindow):
         for w in (self.btn_zone, self.btn_close, self.btn_undo):
             row.addWidget(w)
         f.addRow(row)
+        self.zone_hint = QtWidgets.QLabel("")
+        self.zone_hint.setWordWrap(True)
+        self.zone_hint.setStyleSheet("color:#c0392b")
+        f.addRow(self.zone_hint)
         self.zone_list = QtWidgets.QListWidget()
-        self.zone_list.setMaximumHeight(90)
+        self.zone_list.setMaximumHeight(110)
+        self.zone_list.currentRowChanged.connect(self._zone_selected)
         f.addRow(self.zone_list)
         bz = QtWidgets.QPushButton("Supprimer la zone sélectionnée")
         bz.clicked.connect(self.delete_zone)
@@ -324,6 +394,27 @@ class MainWindow(QtWidgets.QMainWindow):
         lv.addWidget(self.log)
         self.form.addStretch(1)
 
+    def setup_lights(self, *_):
+        """Trois lumières liées à la caméra (face, haut-droite, contre-jour doux) ; ombres en option.
+        L'éclairage par défaut de VTK laisse les faces dans l'axe trop sombres."""
+        pl = self.plotter
+        pl.remove_all_lights()
+        pl.add_light(pv.Light(light_type="headlight", intensity=0.45))
+        pl.add_light(pv.Light(position=(1, -0.6, 1.4), focal_point=(0, 0, 0), light_type="camera light",
+                              intensity=0.75))
+        pl.add_light(pv.Light(position=(-1, 0.5, -0.3), focal_point=(0, 0, 0), light_type="camera light",
+                              intensity=0.25))
+        # ombres : occlusion ambiante (creux et angles assombris). Les ombres portées de VTK cassent
+        # l'affichage des lignes et des points : non utilisées.
+        try:
+            if self.shadows.isChecked():
+                pl.enable_ssao(radius=12, bias=1.0, kernel_size=64, blur=True)
+            else:
+                pl.disable_ssao()
+        except Exception:      # noqa: BLE001  (carte graphique sans SSAO : éclairage seul)
+            pass
+        pl.render()
+
     def _group(self, title, collapsed=False):
         box = QtWidgets.QGroupBox(title)
         box.setCheckable(True)
@@ -339,8 +430,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.form.addWidget(box)
         return box, f
 
-    def _num(self, v, dec=2):
-        w = QtWidgets.QDoubleSpinBox(decimals=dec, minimum=-1e5, maximum=1e5, singleStep=0.5)
+    def _num(self, v, dec=2, signed=False):
+        w = QtWidgets.QDoubleSpinBox(decimals=dec, minimum=-1e5 if signed else 0.0, maximum=1e5, singleStep=0.5)
         w.setValue(float(v))
         return w
 
@@ -356,11 +447,11 @@ class MainWindow(QtWidgets.QMainWindow):
             w.addItems(typ[1])
             w.setCurrentText(str(v))
         else:
-            w = self._num(0 if v is None else v)
+            w = self._num(0 if v is None else v, signed=key in SIGNED)
         if key in ("partOffset",):
             w.valueChanged.connect(self.schedule_preview)
-        if key in ("baseH",):
-            w.valueChanged.connect(self.schedule_preview)
+        if key in ("baseH", "ergAngles", "ergW", "ergDepth", "ergH", "ergZ", "ergClear", "baseClear"):
+            (w.textChanged if isinstance(w, QtWidgets.QLineEdit) else w.valueChanged).connect(self.schedule_preview)
         return w
 
     def _get(self, key):
@@ -405,12 +496,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wk = LoadWorker(path)
         self._wk.moveToThread(self._th)
         self._th.started.connect(self._wk.run)
-        self._wk.done.connect(lambda V, F: self._loaded(V, F, after))
+        # slots de la fenêtre (et non des lambdas) : Qt les exécute dans le fil principal ; une lambda
+        # s'exécuterait dans le fil de lecture, où VTK et Qt plantent dès le premier affichage
+        self._after = after
+        self._wk.done.connect(self._loaded_slot)
         self._wk.failed.connect(self._load_failed)
         self._wk.done.connect(self._th.quit)
         self._wk.failed.connect(self._th.quit)
         self._th.start()
 
+    @QtCore.Slot(object, object)
+    def _loaded_slot(self, V, F):
+        self._loaded(V, F, self._after)
+
+    @QtCore.Slot(str)
     def _load_failed(self, msg):
         QtWidgets.QApplication.restoreOverrideCursor()
         self.setEnabled(True)
@@ -439,16 +538,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.zcut.setValue(z0 + 0.15 * (z1 - z0))
         self.zcut.blockSignals(False)
         self._zcut_to_slider()
-        self.zones, self.tube, self.cur_pts, self.cur_path, self.mode = [], None, [], None, None
-        self.zone_list.clear()
+        self.zones, self.zone_paths, self.tube, self.cur_pts, self.cur_path = [], [], None, [], None
+        self._set_mode(None)
+        self._rebuild_zone_list()
         self.tube_info.setText("aucun")
         self.plotter.clear()
         self.plotter.add_axes()
+        self.setup_lights()
         self.skin = _poly(self.V, self.F)
+        self.skin.compute_normals(cell_normals=False, inplace=True, auto_orient_normals=True)
+        self.vn = np.asarray(self.skin.point_data["Normals"])
+        self.kd = cKDTree(self.V)
+        self.T = None
         self.refresh_skin()
         self.plotter.reset_camera()
         self.update_preview()
-        self.say("Clic gauche + glisser : tourner ; molette : zoom ; clic droit : placer un point (zones, injection).")
+        self.say("Clic gauche + glisser : tourner ; molette : zoom. Pour placer un point (zone, injection) : "
+                 "choisir l'action, puis clic gauche sans glisser sur la peau.")
 
     # ------------------------------------------------------------------ coupe / plan de joint
     def _slider_to_zcut(self, v):
@@ -475,7 +581,7 @@ class MainWindow(QtWidgets.QMainWindow):
         lo, hi = self.V.min(0), self.V.max(0)
         size = float(np.max(hi[:2] - lo[:2])) * 1.4
         c = (lo + hi) / 2
-        for n in ("cut_plane", "cut_line", "joint_plane", "support"):
+        for n in ("cut_plane", "cut_line", "joint_plane", "support", "ergots", "ergots_conflit"):
             self.plotter.remove_actor(n)
         try:
             info = section_info(self.V, self.F, zc)
@@ -511,49 +617,116 @@ class MainWindow(QtWidgets.QMainWindow):
         jp = pv.Plane(center=(o[0], o[1], zmid), direction=(fr.n[0], fr.n[1], 0), i_size=hi[2] - zc + H + 20,
                       j_size=size)
         self.plotter.add_mesh(jp, name="joint_plane", color="#2e86de", opacity=0.22)
-        self.cut_info.setText(f"Section : {info['area']:.0f} mm², {info['nLoops']} contour(s) ; "
-                              f"plan de joint à {fr.angle:.2f}° ; fond du moule à z = {fr.zb:.1f}")
+        txt = (f"Section : {info['area']:.0f} mm², {info['nLoops']} contour(s) ; "
+               f"plan de joint à {fr.angle:.2f}° ; fond du moule à z = {fr.zb:.1f}")
+        # ergots (aperçu) : rouge si le plan de joint coupe leur poche
+        try:
+            for k in ("ergAngles", "ergW", "ergDepth", "ergH", "ergZ", "ergClear", "baseClear"):
+                p[k] = self._get(k)
+            polyM = fr.fwd(np.c_[info["poly"], np.full(len(info["poly"]), zc)])[:, :2]
+            o = (-p["partOffset"], 0.0)
+            bad = {a for a, _, _ in ergot_joint_check(polyM, p, o)}
+            blocks = {False: [], True: []}
+            for e in ergot_feet(polyM, p, 0, o):
+                bot = fr.bwd(np.c_[e["foot"], np.full(4, e["z0"])])
+                top = fr.bwd(np.c_[e["foot"], np.full(4, e["z0"] + e["hh"])])
+                blk = pv.PolyData(np.vstack([bot, top]),
+                                  faces=np.hstack([[4, 0, 1, 2, 3], [4, 4, 5, 6, 7], [4, 0, 1, 5, 4], [4, 1, 2, 6, 5],
+                                                   [4, 2, 3, 7, 6], [4, 3, 0, 4, 7]]))
+                blocks[e["angle"] in bad].append(blk)
+            for conflict, name, col in ((False, "ergots", "#d9c3a5"), (True, "ergots_conflit", "#e74c3c")):
+                if blocks[conflict]:
+                    self.plotter.add_mesh(pv.merge(blocks[conflict]), name=name, color=col)
+            if bad:
+                txt += ("<br><span style='color:#c0392b'><b>Ergot(s) à " + ", ".join(f"{a:g}°" for a in sorted(bad))
+                        + " coupé(s) par le plan de joint</b> (en rouge) : la poche serait partagée entre les deux "
+                        "demi-moules, avec une lame très fine d'un côté. Changer l'angle de l'ergot.</span>")
+        except Exception:      # noqa: BLE001  (angles d'ergots en cours de saisie)
+            pass
+        self.cut_info.setText(txt)
         self.refresh_layers()
 
     # ------------------------------------------------------------------ zones
-    def refresh_skin(self, *_):
+    def schedule_thickness(self, *_):
+        self._thick_timer.start()
+
+    def recompute_thickness(self):
         if self.V is None:
             return
-        T, _ = Z.thickness_field(self.V, self.F, self.liner.value(), self.zones, G=self.G, log=lambda *a: None)
-        self.skin["epaisseur"] = T
-        if self.layer_boxes["carte"].isChecked() or self.zones:
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            self.T, _ = Z.thickness_field(self.V, self.F, self.liner.value(), self.zones, G=self.G,
+                                          log=lambda *a: None)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.refresh_skin()
+
+    def refresh_skin(self, *_):
+        """Peau : carte des épaisseurs de silicone (case « Carte des épaisseurs ») ou couleur unie."""
+        if self.V is None:
+            return
+        if self.T is None:
+            self.T = np.full(len(self.V), self.liner.value())
+        self.skin["epaisseur"] = self.T
+        lo, hi = float(self.T.min()), float(self.T.max())
+        if self.layer_boxes["carte"].isChecked():
             self.plotter.add_mesh(self.skin, name="peau", scalars="epaisseur", cmap="viridis", smooth_shading=True,
-                                  clim=[self.liner.value(), max(self.liner.value() + 0.5, float(T.max()))],
-                                  scalar_bar_args={"title": "Silicone (mm)"})
+                                  clim=[lo, max(lo + 0.5, hi)], specular=0.15,
+                                  scalar_bar_args={"title": "Silicone (mm)", "fmt": "%.1f"})
         else:
+            self.plotter.remove_scalar_bar("Silicone (mm)") if "Silicone (mm)" in self.plotter.scalar_bars else None
             self.plotter.add_mesh(self.skin, name="peau", color="#d9c3a5", smooth_shading=True,
-                                  show_scalar_bar=False)
+                                  show_scalar_bar=False, specular=0.15)
+        self.picker.InitializePickList()
+        self.picker.AddPickList(self.plotter.renderer.actors["peau"])
         self._draw_marks()
         self.refresh_layers()
 
+    def _outline(self, path):
+        idx = np.r_[path, path[0]]
+        P = self.V[idx] + 0.3 * self.vn[idx]      # légèrement décollé de la peau, toujours visible
+        return np.repeat(P, 2, axis=0)[1:-1]
+
     def _draw_marks(self):
-        for n in ("pts", "trace", "tube"):
+        for n in [a for a in list(self.plotter.renderer.actors) if a in ("pts", "trace", "tube")
+                  or a.startswith("zone_")]:
             self.plotter.remove_actor(n)
+        sel = self.zone_list.currentRow()
+        for k, path in enumerate(self.zone_paths):
+            on = k == sel
+            self.plotter.add_lines(self._outline(path), color="#ff2d2d" if on else "#ffffff",
+                                   width=6 if on else 3, name=f"zone_{k}")
         if self.cur_pts:
-            self.plotter.add_points(np.array(self.cur_pts), name="pts", color="red", point_size=12,
+            self.plotter.add_points(np.array(self.cur_pts), name="pts", color="#ff2d2d", point_size=14,
                                     render_points_as_spheres=True)
         if self.cur_path is not None:
-            P = self.V[np.r_[self.cur_path, self.cur_path[0]]]
-            self.plotter.add_lines(np.repeat(P, 2, axis=0)[1:-1], color="red", width=4, name="trace")
+            self.plotter.add_lines(self._outline(self.cur_path), color="#ff8c00", width=5, name="trace")
         if self.tube is not None:
             self.plotter.add_mesh(pv.Sphere(radius=2.5, center=self.tube), name="tube", color="#8e44ad")
+        self.plotter.render()
+
+    def _set_mode(self, mode, hint=""):
+        self.mode = mode
+        self.zone_hint.setText(hint if mode in ("zone", "region") else "")
+        self.plotter.interactor.setCursor(QtCore.Qt.CrossCursor if mode else QtCore.Qt.ArrowCursor)
+        if hint:
+            self.say(hint)
 
     def start_zone(self):
         if self.V is None:
             return
-        self.mode, self.cur_pts, self.cur_path, self.cur_lab = "zone", [], None, None
+        self.zone_list.setCurrentRow(-1)
+        self.cur_pts, self.cur_path, self.cur_lab = [], None, None
         self.btn_close.setEnabled(True)
-        self.say("Zone : clic droit pour poser les points de la courbe fermée, puis « Fermer le tracé ».")
+        self._set_mode("zone", "Nouvelle zone : clic gauche (sans glisser) sur la peau pour poser les points "
+                               "du contour, puis « Fermer le tracé ».")
         self._draw_marks()
 
     def undo_point(self):
         if self.mode == "region":
-            self.mode, self.cur_path, self.cur_lab = "zone", None, None
+            self.cur_path, self.cur_lab = None, None
+            self.btn_close.setEnabled(True)
+            self._set_mode("zone", "Contour rouvert : ajouter ou retirer des points, puis « Fermer le tracé ».")
         elif self.cur_pts:
             self.cur_pts.pop()
         self._draw_marks()
@@ -571,59 +744,109 @@ class MainWindow(QtWidgets.QMainWindow):
         bar = np.zeros(len(self.V), bool)
         bar[path] = True
         lab, sizes, bar = Z.regions(self.G, bar)
-        self.cur_path, self.cur_lab, self.mode = path, lab, "region"
+        self.cur_path, self.cur_lab = path, lab
         self.btn_close.setEnabled(False)
-        self.say(f"Tracé fermé ({len(sizes)} régions) : clic droit dans la région à épaissir.")
+        self._set_mode("region", f"Contour fermé : clic gauche dans la région à épaissir "
+                                 f"(à l'intérieur ou à l'extérieur du contour).")
         self._draw_marks()
+
+    def _zone_label(self, k, z):
+        return f"Zone {k + 1} : {z['thick']:.1f} mm — {len(z['points'])} points"
+
+    def _rebuild_zone_list(self, select=-1):
+        self.zone_list.blockSignals(True)
+        self.zone_list.clear()
+        for k, z in enumerate(self.zones):
+            self.zone_list.addItem(self._zone_label(k, z))
+        self.zone_list.setCurrentRow(select)
+        self.zone_list.blockSignals(False)
+        self.zone_list.blockSignals(False)
+
+    def _zone_selected(self, row):
+        if 0 <= row < len(self.zones):
+            self.zone_thick.blockSignals(True)
+            self.zone_thick.setValue(self.zones[row]["thick"])
+            self.zone_thick.blockSignals(False)
+            self.say(f"Zone {row + 1} sélectionnée (contour rouge) : « Épaisseur de la zone » la modifie.")
+        self._draw_marks()
+
+    def _zone_thick_changed(self, v):
+        row = self.zone_list.currentRow()
+        if 0 <= row < len(self.zones):
+            self.zones[row]["thick"] = float(v)
+            self.zone_list.item(row).setText(self._zone_label(row, self.zones[row]))
+            self.schedule_thickness()
 
     def delete_zone(self):
         r = self.zone_list.currentRow()
         if 0 <= r < len(self.zones):
             del self.zones[r]
-            self.zone_list.takeItem(r)
-            self.refresh_skin()
+            del self.zone_paths[r]
+            self._rebuild_zone_list()
+            self.recompute_thickness()
 
-    def _add_zone_item(self, z):
-        self.zone_list.addItem(f"{z['thick']:.1f} mm — {len(z['points'])} points — transition "
-                               f"{'auto' if not z.get('falloff') else z['falloff']}")
+    def _paths_from_zones(self):
+        self.zone_paths = []
+        for z in self.zones:
+            try:
+                self.zone_paths.append(Z.closed_path(self.G, Z.nearest_vertices(self.V, z["points"])))
+            except ValueError:
+                self.zone_paths.append(np.zeros(0, int))
 
     # ------------------------------------------------------------------ injection
     def start_tube(self):
         if self.V is None:
             return
-        self.mode = "tube"
-        self.say("Injection : clic droit sur la peau à l'endroit du point d'injection.")
+        self._set_mode("tube", "Injection : clic gauche (sans glisser) sur la peau à l'endroit du point d'injection.")
 
     def clear_tube(self):
         self.tube = None
         self.tube_info.setText("aucun")
         self._draw_marks()
 
-    # ------------------------------------------------------------------ clic droit
-    def on_right_click(self, pos):
-        if self.V is None or self.mode is None or pos is None:
+    # ------------------------------------------------------------------ clic sur la peau
+    def _on_press(self, *_):
+        self._press = (self.plotter.iren.get_event_position(), time.time()) if self.mode else None
+
+    def _on_release(self, *_):
+        if not self._press or not self.mode or self.V is None:
             return
-        p = np.asarray(pos, float)
-        i = int(Z.nearest_vertices(self.V, [p])[0])
-        if np.linalg.norm(self.V[i] - p) > 5:      # clic hors de la peau
+        (x0, y0), t0 = self._press
+        x, y = self.plotter.iren.get_event_position()
+        self._press = None
+        if abs(x - x0) + abs(y - y0) > 5 or time.time() - t0 > 0.6:
+            return                      # c'était une rotation de la vue
+        if not self.picker.Pick(x, y, 0, self.plotter.renderer) or self.picker.GetCellId() < 0:
+            self.say("Clic hors de la peau.")
             return
+        self.on_pick(np.array(self.picker.GetPickPosition()))
+
+    def on_pick(self, p):
+        i = int(self.kd.query(p)[1])
         q = self.V[i].tolist()
         if self.mode == "zone":
             self.cur_pts.append(q)
+            self.say(f"{len(self.cur_pts)} point(s). Continuer, puis « Fermer le tracé » (3 points minimum).")
         elif self.mode == "region":
             if self.cur_lab[i] < 0:
+                self.say("Clic sur le contour lui-même : cliquer franchement d'un côté.")
                 return
             z = {"points": self.cur_pts, "thick": self.zone_thick.value(), "falloff": 0, "select": [q]}
             self.zones.append(z)
-            self._add_zone_item(z)
-            self.mode, self.cur_pts, self.cur_path, self.cur_lab = None, [], None, None
-            self.say(f"Zone ajoutée ({z['thick']} mm).")
-            self.refresh_skin()
+            self.zone_paths.append(self.cur_path)
+            self.cur_pts, self.cur_path, self.cur_lab = [], None, None
+            self._set_mode(None)
+            self._rebuild_zone_list(len(self.zones) - 1)
+            self.say(f"Zone {len(self.zones)} ajoutée ({z['thick']:.1f} mm).")
+            self.layer_boxes["carte"].blockSignals(True)
+            self.layer_boxes["carte"].setChecked(True)
+            self.layer_boxes["carte"].blockSignals(False)
+            self.recompute_thickness()
             return
         elif self.mode == "tube":
             self.tube = q
             self.tube_info.setText("({:.1f}, {:.1f}, {:.1f})".format(*q))
-            self.mode = None
+            self._set_mode(None)
             self.say("Point d'injection placé.")
         self._draw_marks()
 
@@ -632,8 +855,8 @@ class MainWindow(QtWidgets.QMainWindow):
         vis = {k: cb.isChecked() for k, cb in self.layer_boxes.items()}
         acts = self.plotter.renderer.actors
         for name, key in [("peau", "peau"), ("pts", "peau"), ("trace", "peau"), ("tube", "peau"),
-                          ("cut_plane", "coupe"), ("cut_line", "coupe"), ("support", "coupe"),
-                          ("joint_plane", "joint")] + [(k, k) for k, _, _ in PIECES]:
+                          ("cut_plane", "coupe"), ("cut_line", "coupe"), ("support", "coupe"), ("ergots", "coupe"),
+                          ("ergots_conflit", "coupe"), ("joint_plane", "joint")]                 + [(a, "peau") for a in acts if str(a).startswith("zone_")] + [(k, k) for k, _, _ in PIECES]:
             if name in acts:
                 acts[name].SetVisibility(vis.get(key, True))
         self.plotter.render()
@@ -677,9 +900,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if prm.get("airZ") is not None:
                 self.air_z.setValue(prm["airZ"])
             self.zones = cfg.get("zones", [])
-            self.zone_list.clear()
-            for z in self.zones:
-                self._add_zone_item(z)
+            self._paths_from_zones()
+            self._rebuild_zone_list()
             t = cfg.get("tubes") or []
             self.tube = t[0] if t else None
             self.tube_info.setText("aucun" if self.tube is None else "({:.1f}, {:.1f}, {:.1f})".format(*self.tube))
@@ -688,7 +910,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.surfaces.setCurrentText(cfg.get("surfaces", "nurbs"))
             if cfg.get("sortie"):
                 self.out_dir.setText(cfg["sortie"])
-            self.refresh_skin()
+            self.recompute_thickness()
             self.update_preview()
 
         self.axis.blockSignals(True)
@@ -811,9 +1033,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
 def main():
+    if sys.platform == "win32":     # icône propre dans la barre des tâches (sinon celle de Python)
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("moule_manchon.app")
+        except Exception:      # noqa: BLE001
+            pass
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName("Moule de manchon")
+    app.setWindowIcon(make_icon())
     w = MainWindow()
+    w.setWindowIcon(make_icon())
     w.show()
     if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
         w.load(sys.argv[1])

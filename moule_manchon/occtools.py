@@ -181,8 +181,10 @@ def half_space_x(sign):
 
 # ------------------------------------------------------------ mesures
 def volume(shape):
+    """Volume par intégration adaptative (précision relative 1e-6) : l'intégration rapide par défaut
+    se trompe nettement sur les grandes faces B-spline (liner : -11 %)."""
     g = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, g)
+    BRepGProp.VolumeProperties_s(shape, g, 1e-6, False)
     return g.Mass()
 
 

@@ -28,8 +28,9 @@ from .fillet_ls import organic_body
 DEFAULTS = dict(
     zCut=None,            # hauteur de coupe (repère de travail, mm)
     baseH=30,             # hauteur du support sous la coupe
-    ergAngles="-16, 142, -102", ergW=20, ergDepth=4.5, ergH=20, ergZ=5,  # ergots (angles repère moule, 0° = +X)
+    ergAngles="-16, 142, -107", ergW=20, ergDepth=4.5, ergH=20, ergZ=5,  # ergots (angles repère moule, 0° = +X)
     ergClear=0.5,         # jeu ergot / poche (par face)
+    ergFillet=0.1,        # congé du pied des ergots (arêtes restées vives)
     baseClear=0.3,        # jeu support / logement (par face)
     drainOn=1, drainD=19.35, drainDepth=5, drainAngle=75,  # rainure de drain sur le support
     liner=3,              # épaisseur silicone de base
@@ -37,12 +38,12 @@ DEFAULTS = dict(
     partAngle=None,       # angle (°) de la normale au plan de joint, None = auto
     partOffset=0,         # décalage du plan de joint (mm)
     plateT=3,             # épaisseur plaque de joint (par demi-moule)
-    frameWall=3, frameLip=10, frameGap=2, sideMargin=18, topMargin=20, bottomT=5,
+    frameWall=5, frameLip=10, frameGap=2, sideMargin=18, topMargin=20, bottomT=5,
     boltD=5, boltMode="pas", boltPitch=25, boltN=12, boltOffset=6.5, pinOn=0, pinD=3.4, pinInset=4,  # trous d angle : optionnels, désactivés par défaut
     filletIn=3,           # congés des angles rentrants (soumis à contrainte), dont coque / plaque
     filletOut=1,          # congés des arêtes externes (impression)
     tubeID=6.1, tubeOD=8.5, tubeExt=15, tubeFree=15, tubeSupport=1,  # tube d'injection
-    tubeSupportW=None,    # largeur du renfort ; None = tubeOD + 2 × (filletIn + filletOut)
+    tubeSupportW=None,    # largeur du renfort ; None = Ø extérieur du tube
     airOn=0, airZ=None, airD=4,  # trous d'air (diamètre réglable)
 )
 
@@ -288,7 +289,8 @@ def ray_hit(poly, ang, o=(0.0, 0.0)):
     return pt, nrm
 
 
-def ergot_boxes(polyM, p, grow, o):
+def ergot_feet(polyM, p, grow, o):
+    """Empreintes 2D des ergots (repère moule) : point d'appui, normale, rectangle au sol."""
     out = []
     inward = 3
     for deg in parse_angles(p["ergAngles"]):
@@ -299,11 +301,34 @@ def ergot_boxes(polyM, p, grow, o):
         w, depth, hh = p["ergW"] + 2 * grow, p["ergDepth"] + grow + inward, p["ergH"] + 2 * grow
         rot = np.degrees(np.arctan2(nrm[1], nrm[0]))
         z0 = p["ergZ"] - grow
-        shape = O.transform(O.box(-inward, depth - inward, -w / 2, w / 2, 0, hh), rot, (pt[0], pt[1], z0))
         c, s = np.cos(np.radians(rot)), np.sin(np.radians(rot))
         loc = np.array([[-inward, -w / 2], [depth - inward, -w / 2], [depth - inward, w / 2], [-inward, w / 2]])
         foot = loc @ np.array([[c, s], [-s, c]]) + pt
-        out.append(dict(shape=shape, pt=pt, n=nrm, foot=foot, z0=z0, hh=hh))
+        out.append(dict(angle=deg, pt=pt, n=nrm, foot=foot, z0=z0, hh=hh, rot=rot, w=w, depth=depth, inward=inward))
+    return out
+
+
+def ergot_boxes(polyM, p, grow, o):
+    out = ergot_feet(polyM, p, grow, o)
+    for e in out:
+        box = O.box(-e["inward"], e["depth"] - e["inward"], -e["w"] / 2, e["w"] / 2, 0, e["hh"])
+        e["shape"] = O.transform(box, e["rot"], (e["pt"][0], e["pt"][1], e["z0"]))
+    return out
+
+
+def ergot_joint_check(polyM, p, o):
+    """Ergots dont la poche (jeu compris, hors du logement du support) est coupée par le plan de
+    joint (x = 0) : chaque demi-moule en reçoit une part, la plus petite peut n'être qu'une lame.
+    Renvoie [(angle, part la plus petite en mm, empreinte)]."""
+    sup = Polygon(polyM).buffer(p["baseClear"], quad_segs=32)
+    out = []
+    for e in ergot_feet(polyM, p, p["ergClear"], o):
+        q = Polygon(e["foot"]).difference(sup)
+        if q.is_empty:
+            continue
+        x0, _, x1, _ = q.bounds
+        if x0 < 0 < x1:
+            out.append((e["angle"], float(min(-x0, x1)), e["foot"]))
     return out
 
 
@@ -394,6 +419,20 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
             sh, _, _ = O.fillet(sh, cls["convex"], p["filletOut"], log, "ergot")
         ergot_shapes.append(sh)
     core = O.fuse([core0] + ergot_shapes)
+    if p.get("ergFillet", 0) > 0 and ergs:
+        # pied des ergots : arêtes rentrantes ergot / support, petit congé
+        cls = O.classify_edges(core)
+        sel = []
+        for e_, m in cls["concave"]:
+            for e in ergs:
+                if e["z0"] - 0.01 <= m[2] <= e["z0"] + e["hh"] + 0.01 and                         Polygon(e["foot"]).buffer(0.5).contains(shapely.Point(m[0], m[1])):
+                    sel.append((e_, m))
+                    break
+        core, _, _ = O.fillet(core, sel, p["ergFillet"], log, "pied des ergots")
+    for ang, part, _ in ergot_joint_check(polyM, p, o):
+        warn.append(f"ergot à {ang:g}° coupé par le plan de joint (part la plus petite {part:.1f} mm) : "
+                    f"changer son angle pour qu'il soit d'un seul côté")
+    core_liner = core      # le liner se calcule sans le drain : le drain doit rester un vide
     if p["drainOn"]:
         h = ray_hit(polyM, np.radians(p["drainAngle"]), o)
         if h:
@@ -500,9 +539,9 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
             xg = xEnd - s * p["tubeFree"]
             run = (xg - q[0]) * s
             if run > 1:
-                # renfort plus large que le tube : ses flancs ne sont plus tangents au cylindre,
-                # le congé rentrant (filletIn) tient de chaque côté
-                w = p["tubeSupportW"] or (p["tubeOD"] + 2 * (rin + rout))
+                # renfort de la largeur du tube (par défaut) : ses flancs sont tangents au cylindre,
+                # il n'y a donc pas d'angle rentrant à arrondir entre les deux
+                w = p["tubeSupportW"] or p["tubeOD"]
                 tri = [(q[0], q[2]), (xg, q[2]), (q[0], q[2] - run)]
                 parts_t.append(O.extrude(O.poly_face(tri, plane="xz", c=0.0), q[1] - w / 2, q[1] + w / 2, axis="y"))
                 sil_extra.append(sbox(q[1] - w / 2, q[2] - run, q[1] + w / 2, q[2]))
@@ -683,7 +722,7 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
     B = _single(B, "demi-moule B", warn)
     log("Volume de silicone…")
     # liner (pièce en silicone) = moignon épaissi (cavité) - moignon d'origine (noyau)
-    liner = O.cut(cav, [core], checked=True)
+    liner = O.cut(cav, [core_liner], checked=True)
     _check(liner, "liner")
     liner = _single(liner, "liner", warn)
     silicone = O.volume(liner)
@@ -742,7 +781,7 @@ def _assemble_nurbs(v, log):
     B = _single(B, "demi-moule B", v["warn"])
     log("Volume de silicone…")
     # liner (pièce en silicone) = moignon épaissi (cavité) - moignon d'origine (noyau)
-    liner = O.cut(cav, [core], checked=True)
+    liner = O.cut(cav, [v["core_liner"]], checked=True)
     _check(liner, "liner")
     liner = _single(liner, "liner", v["warn"])
     silicone = O.volume(liner)
