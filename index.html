@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moule de manchon (version web v0)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: atelier de fabrication — précis, calme, sans décor.
+IDEA: une fiche de procédé à gauche, la pièce sur l'établi à droite.
+PICTURE: la vue 3D occupe tout le reste de l'écran ; le moignon, le plan de coupe, les zones, le moule.
+COLOUR and TYPE: graphite profond, plâtre clair pour les pièces, orange silicone pour les zones et l'injection ; Hanken Grotesk.
+LAYOUT: panneau d'étapes 360px + viewer ; sous 760px, viewer en haut et panneau dessous.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#16181b);--panel:light-dark(#ffffff,#1e2125);--ink:light-dark(#15171a,#eceae6);--mute:light-dark(#5d6268,#9aa0a6);--line:light-dark(#dedbd5,#2f3338);--acc:#ff6a2b;--acc2:light-dark(#1d6fd8,#6fb1ff);--field:light-dark(#f7f6f3,#15171a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:370px minmax(0,1fr);height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:18px 18px 40px}
+h1{font-size:22px;line-height:1.1;margin:0 0 4px;font-weight:700}
+.sub{color:var(--mute);font-size:13px;margin:0 0 14px}
+details.step{border-top:1px solid var(--line);padding:12px 0}
+details.step>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px}
+details.step>summary::-webkit-details-marker{display:none}
+.num{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--panel);font-size:13px;flex:none}
+.done .num{background:var(--acc)}
+.body{padding-top:10px;display:grid;gap:9px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 92px;align-items:center;gap:8px}
+.row label{font-size:13.5px;color:var(--ink)}
+.row small{display:block;color:var(--mute);font-size:12px}
+input[type=number],select{width:100%;height:36px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:8px;padding:0 8px;font:inherit;font-size:15px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc2);outline-offset:1px}
+button{height:40px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-weight:600;padding:0 14px;cursor:pointer}
+button.primary{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button.acc{background:var(--acc);border-color:var(--acc);color:#1b0d05}
+button:disabled{opacity:.45;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.file{display:block;border:1.5px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;color:var(--mute)}
+.file:hover{border-color:var(--acc)}
+.file input{display:none}
+.note{font-size:12.5px;color:var(--mute)}
+.zone{border:1px solid var(--line);border-radius:9px;padding:8px;display:grid;gap:6px}
+.zone header{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:13.5px}
+.zone header button{height:30px;padding:0 10px;font-size:13px}
+.dl{display:grid;gap:6px}
+.dl button{text-align:left}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;min-height:32px}.check input{width:18px;height:18px;accent-color:var(--acc)}
+h3{font-size:14px;margin:8px 0 0;font-weight:700}
+.how{margin:0;padding-left:18px;font-size:13px;color:var(--mute);display:grid;gap:4px}.how b{color:var(--ink)}
+input.txt{width:100%;height:36px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:8px;padding:0 8px;font:inherit;font-size:15px}
+.row:has(input.txt){grid-template-columns:minmax(0,1fr) 130px}
+.zone.active{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.zone .state{font-size:12.5px;color:var(--acc);font-weight:600}
+details.adv>summary{cursor:pointer;color:var(--mute);font-size:13px;margin:4px 0}
+.viewer{position:relative;background:light-dark(#e9e7e2,#0f1113)}
+canvas{display:block}
+.hud{position:absolute;left:14px;top:12px;right:14px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+.hud>*{pointer-events:auto}
+.chip{background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px}
+.layers{display:flex;flex-wrap:wrap;gap:6px}
+.layers label{font-size:13px;display:flex;gap:5px;align-items:center;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+#status{position:absolute;left:14px;bottom:14px;max-width:min(560px,calc(100% - 28px));font-size:13px}
+#busy{position:absolute;inset:0;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);font-weight:600;font-size:17px}
+#busy.on{display:grid}
+.legend{position:absolute;right:14px;bottom:14px;display:none;gap:6px;align-items:center;font-size:12px}
+.legend.on{display:flex}
+.legend i{display:block;width:120px;height:10px;border-radius:5px;background:linear-gradient(90deg,#4a7bd1,#46c08a,#f2d14b,#ff6a2b)}
+@media (max-width:760px){body{overflow:auto}.app{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}.viewer{grid-row:1;height:55vh}aside{grid-row:2;border-right:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div class="app">
+<aside>
+  <h1>Moule de manchon</h1>
+  <p class="sub">Du scan du moignon au moule d'injection silicone. Le maillage est réparé automatiquement à chaque étape.</p>
+
+  <details class="step" id="s1" open>
+    <summary><span class="num">1</span>Charger le moignon</summary>
+    <div class="body">
+      <label class="file" id="drop"><input type="file" id="file" accept=".step,.stp,.stl"><b>Choisir un fichier STEP ou STL</b><br><span class="note">ou le glisser ici</span></label>
+      <div class="row"><label for="upAxis">Axe vertical du moignon</label><select id="upAxis"><option value="z">+Z</option><option value="-z">−Z</option><option value="y">+Y</option><option value="-y">−Y</option><option value="x">+X</option><option value="-x">−X</option></select></div>
+      <p class="note" id="fileInfo">Aucun fichier.</p>
+    </div>
+  </details>
+
+  <details class="step" id="s2">
+    <summary><span class="num">2</span>Coupe, support et drain</summary>
+    <div class="body">
+      <div class="row"><label for="zCutN">Hauteur de coupe<small id="zCutLbl">—</small></label><input type="number" id="zCutN" step="0.5"></div>
+      <input type="range" id="zCut" step="0.1" aria-label="Hauteur de coupe">
+      <p class="note">La partie rouge sous le plan est remplacée par le support (extrusion de la section).</p>
+      <div class="row"><label for="baseH">Hauteur du support (mm)</label><input type="number" id="baseH" value="30" step="1"></div>
+      <div class="row"><label for="ergAngles">Ergots : angles (°)<small>séparés par des virgules · 0° = côté A</small></label><input type="text" id="ergAngles" value="-16, 142, -102" class="txt"></div>
+      <div class="row"><label for="ergW">Largeur ergot (mm)</label><input type="number" id="ergW" value="20" step="0.5"></div>
+      <div class="row"><label for="ergDepth">Saillie ergot (mm)</label><input type="number" id="ergDepth" value="4.5" step="0.1"></div>
+      <div class="row"><label for="ergH">Hauteur ergot (mm)</label><input type="number" id="ergH" value="20" step="0.5"></div>
+      <div class="row"><label for="ergZ">Ergot : hauteur depuis le bas (mm)</label><input type="number" id="ergZ" value="5" step="0.5"></div>
+      <div class="row"><label for="ergClear">Jeu ergot / poche (mm par face)</label><input type="number" id="ergClear" value="0.5" step="0.05"></div>
+      <div class="row"><label for="baseClear">Jeu support / logement (mm par face)</label><input type="number" id="baseClear" value="0.3" step="0.05"></div>
+      <label class="check"><input type="checkbox" id="drainOn" checked> Rainure de drain sur le support</label>
+      <div class="row"><label for="drainAngle">Drain : angle (°)</label><input type="number" id="drainAngle" value="75" step="5"></div>
+      <div class="row"><label for="drainD">Drain : Ø (mm)</label><input type="number" id="drainD" value="19.35" step="0.5"></div>
+      <div class="row"><label for="drainDepth">Drain : profondeur dans le support (mm)</label><input type="number" id="drainDepth" value="5" step="0.5"></div>
+    </div>
+  </details>
+
+  <details class="step" id="s3">
+    <summary><span class="num">3</span>Épaisseur du silicone</summary>
+    <div class="body">
+      <div class="row"><label for="liner">Épaisseur de base (mm)</label><input type="number" id="liner" value="3" step="0.1"></div>
+      <ol class="how">
+        <li><b>Nouvelle zone</b>, puis cliquez des points sur la surface : le tracé suit la peau. Tournez la vue pour faire le tour.</li>
+        <li><b>Fermer la courbe</b>. Une 2ᵉ courbe dans la même zone permet de faire une bande.</li>
+        <li>Cliquez sur la partie à épaissir : elle passe en orange. L'épaisseur demandée est pleine sur toute la partie, la transition se fait à l'extérieur.</li>
+      </ol>
+      <div class="btns"><button id="addZone">+ Nouvelle zone</button><button id="showThick">Carte des épaisseurs</button></div>
+      <div id="zones" class="body" style="padding:0"></div>
+    </div>
+  </details>
+
+  <details class="step" id="s4">
+    <summary><span class="num">4</span>Moule</summary>
+    <div class="body">
+      <div class="row"><label for="shell">Épaisseur de coque (mm)</label><input type="number" id="shell" value="3" step="0.5"></div>
+      <div class="row"><label for="partAngle">Plan de joint : angle (°)<small id="partAuto">auto</small></label><input type="number" id="partAngle" step="1"></div>
+      <div class="row"><label for="partOffset">Plan de joint : décalage (mm)</label><input type="number" id="partOffset" value="0" step="0.5"></div>
+      <h3>Injection</h3>
+      <div class="btns"><button id="pickInj">Placer le point d'injection</button></div>
+      <p class="note" id="injInfo">Point d'injection : sommet du moignon (par défaut).</p>
+      <div class="row"><label for="tubeID">Tube : Ø intérieur (mm)</label><input type="number" id="tubeID" value="6.1" step="0.1"></div>
+      <div class="row"><label for="tubeOD">Tube : Ø extérieur (mm)</label><input type="number" id="tubeOD" value="8.5" step="0.1"></div>
+      <div class="row"><label for="tubeExt">Tube : dépassement hors cadre (mm)</label><input type="number" id="tubeExt" value="15" step="1"></div>
+      <label class="check"><input type="checkbox" id="tubeSupport" checked> Renfort à 45° sous le tube</label>
+      <div class="row"><label for="tubeFree">Renfort : longueur libre au bout (mm)</label><input type="number" id="tubeFree" value="15" step="1"></div>
+      <h3>Air sous pression</h3>
+      <label class="check"><input type="checkbox" id="airOn"> Trou d'air sur chaque face (Ø 4 mm)</label>
+      <div class="row"><label for="airZ">Hauteur depuis le bas du moule (mm)<small id="airAuto">vide = milieu de la cavité</small></label><input type="number" id="airZ" step="1"></div>
+      <h3>Vis d'assemblage</h3>
+      <div class="row"><label for="boltD">Ø des trous (mm)</label><input type="number" id="boltD" value="5" step="0.1"></div>
+      <div class="row"><label for="boltMode">Répartition</label><select id="boltMode"><option value="pas">Par pas</option><option value="nombre">Par nombre</option></select></div>
+      <div class="row"><label for="boltPitch">Pas entre trous (mm)</label><input type="number" id="boltPitch" value="25" step="1" min="5"></div>
+      <div class="row"><label for="boltN">Nombre de trous</label><input type="number" id="boltN" value="12" step="1" min="0"></div>
+      <div class="row"><label for="boltOffset">Distance bord du trou / coque (mm)</label><input type="number" id="boltOffset" value="6.5" step="0.5"></div>
+      <label class="check"><input type="checkbox" id="pinOn" checked> Trous d'angle</label>
+      <div class="row"><label for="pinD">Trous d'angle Ø (mm)</label><input type="number" id="pinD" value="3.4" step="0.1"></div>
+      <details class="adv"><summary>Cadre et plaque de joint</summary>
+        <div class="body">
+          <div class="row"><label for="plateT">Plaque de joint (mm / demi-moule)</label><input type="number" id="plateT" value="3" step="0.5"></div>
+          <div class="row"><label for="bottomT">Fond (mm)</label><input type="number" id="bottomT" value="5" step="0.5"></div>
+          <div class="row"><label for="frameWall">Paroi du cadre (mm)</label><input type="number" id="frameWall" value="3" step="0.5"></div>
+          <div class="row"><label for="frameLip">Retour du cadre (mm)</label><input type="number" id="frameLip" value="10" step="1"></div>
+          <div class="row"><label for="frameFillet">Congés plaque / cadre (mm)</label><input type="number" id="frameFillet" value="2" step="0.5"></div>
+          <div class="row"><label for="frameGap">Jeu coque / cadre (mm)</label><input type="number" id="frameGap" value="2" step="0.5"></div>
+          <div class="row"><label for="sideMargin">Marge latérale (mm)</label><input type="number" id="sideMargin" value="18" step="1"></div>
+          <div class="row"><label for="topMargin">Marge en haut (mm)</label><input type="number" id="topMargin" value="20" step="1"></div>
+          <div class="row"><label for="normalSmooth">Lissage des normales (itérations)</label><input type="number" id="normalSmooth" value="12" step="1"></div>
+        </div>
+      </details>
+      <button class="acc" id="build" disabled>Générer moignon + moule</button>
+      <div class="dl" id="dl" hidden>
+        <button data-k="step" class="primary">Télécharger en STEP (.zip, 3 pièces)</button>
+        <button data-k="stl">Télécharger en STL (.zip, 3 pièces)</button>
+      </div>
+      <p class="note" id="buildInfo"></p>
+    </div>
+  </details>
+</aside>
+<main class="viewer" id="viewer">
+  <div class="hud">
+    <div class="layers" id="layers">
+      <label><input type="checkbox" data-l="src" checked>Moignon</label>
+      <label><input type="checkbox" data-l="core" checked>Moule moignon</label>
+      <label><input type="checkbox" data-l="A" checked>Demi-moule A</label>
+      <label><input type="checkbox" data-l="B" checked>Demi-moule B</label>
+      <label><input type="checkbox" data-l="plane" checked>Plans</label>
+    </div>
+    <div class="layers"><label>Écarter <input type="range" id="explode" min="0" max="120" value="40" style="width:90px"></label></div>
+  </div>
+  <div id="status" class="chip">Chargez un fichier STEP du moignon.</div>
+  <div class="legend" id="legend"><span id="lgMin">3 mm</span><i></i><span id="lgMax">—</span></div>
+  <div id="busy">Calcul…</div>
+</main>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
