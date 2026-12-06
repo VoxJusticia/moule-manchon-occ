@@ -26,6 +26,8 @@ import shapely
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from . import accel
+
 F32 = np.float32
 
 
@@ -36,8 +38,9 @@ def _pts(flat, lo, h, shape):
 
 def _edt_signed(mask, h):
     """Distance signée approchée à la frontière d'un masque (négative dedans)."""
-    out = ndimage.distance_transform_edt(~mask).astype(F32) * F32(h)
-    inn = ndimage.distance_transform_edt(mask).astype(F32) * F32(h)
+    from .accel import edt
+    out = edt(~mask).astype(F32) * F32(h)
+    inn = edt(mask).astype(F32) * F32(h)
     return np.where(mask, -(inn - F32(h / 2)), out - F32(h / 2))
 
 
@@ -245,7 +248,7 @@ def organic_body(field, lev_S, zclip, ring_poly, ring_z1, Vq, Fq, r_in, r_out, d
     Vs_, Fs_ = subdivide(Vq, Fq, 2.0, _BlockMask(active, lo, h))
     S, N = sample_with_normals(Vs_, Fs_, h)
     del Vs_, Fs_, active
-    tree = cKDTree(S)
+    tree = accel.kdtree(S)
     sel = ((np.abs(sdQ + F32(delta)) < 3 * h) | (np.abs(sdQ - F32(r_in - delta)) < 3 * h)
            | (np.abs(sdQ + F32(depth)) < 3 * h))
     sel &= (fO < 2 * r_in + 1 + 2 * h) & (fO > -(r_in + 1))   # inutile au cœur de la coque

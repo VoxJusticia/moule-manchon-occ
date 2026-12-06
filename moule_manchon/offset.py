@@ -24,6 +24,8 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from . import accel
+
 
 def sample_surface(V, F, T, spacing):
     """Points répartis sur chaque triangle (grille barycentrique), épaisseur interpolée."""
@@ -75,7 +77,7 @@ def offset_mesh(V, F, T, h=0.5, log=print, extra=None, band_extra=0.0, return_fi
     #  - cordes du marching cubes sous la surface courbe : flèche <= h²/(2·t)
     # On extrait donc l'iso-valeur +comp (le résultat ne peut être qu'à peine plus épais).
     comp = (sp * sp / 4 + h * h / 2) / tmin
-    tree = cKDTree(S)
+    tree = accel.kdtree(S)
 
     levels = [comp + e for e in extra]
     lmax = max(levels)
@@ -89,7 +91,8 @@ def offset_mesh(V, F, T, h=0.5, log=print, extra=None, band_extra=0.0, return_fi
     occ = np.ones(dims, bool)
     ijk = np.clip(np.round((S - lo) / h).astype(int), 0, dims - 1)
     occ[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = False
-    edt = ndimage.distance_transform_edt(occ).astype(np.float32) * h
+    from .accel import edt as _edt
+    edt = _edt(occ).astype(np.float32) * h
     del occ
     band = edt <= tmaxE + 3 * h          # band_extra n'agrandit que la grille, pas la bande
     del edt
@@ -236,27 +239,35 @@ def decimate(V, F, target_tris, log=print):
 # ------------------------------------------------------------------ mesure
 def point_mesh_distance(Q, V, F, k=12):
     """Distance exacte (point-triangle) des points Q à la surface (V,F),
-    triangles candidats = ceux incidents aux k sommets les plus proches."""
-    tree = cKDTree(V)
+    triangles candidats = ceux incidents aux k sommets les plus proches.
+    Calcul sur la carte graphique NVIDIA si disponible, sinon sur tous les cœurs (accel.py)."""
+    from . import accel
+    Q = np.asarray(Q, float)
+    tree = accel.kdtree(V)
     _, vi = tree.query(Q, k=k, workers=-1)
+    vi = vi.reshape(len(Q), -1)
     # incidence sommet -> triangles (CSR)
     order = np.argsort(F.ravel(), kind="stable")
     tri_of = order // 3
     start = np.searchsorted(F.ravel()[order], np.arange(len(V) + 1))
-    best = np.full(len(Q), np.inf)
     deg = np.diff(start)
     maxdeg = int(deg.max())
-    for kk in range(k):
-        v = vi[:, kk]
-        for j in range(maxdeg):
-            has = deg[v] > j
-            if not has.any():
-                break
-            qi = np.flatnonzero(has)
-            t = tri_of[start[v[qi]] + j]
-            d = _pt_tri(Q[qi], V[F[t, 0]], V[F[t, 1]], V[F[t, 2]])
-            best[qi] = np.minimum(best[qi], d)
-    return best
+
+    def loop_cpu(Qc, vic):
+        best = np.full(len(Qc), np.inf)
+        for kk in range(vic.shape[1]):
+            v = vic[:, kk]
+            for j in range(maxdeg):
+                has = deg[v] > j
+                if not has.any():
+                    break
+                qi = np.flatnonzero(has)
+                t = tri_of[start[v[qi]] + j]
+                d = _pt_tri(Qc[qi], V[F[t, 0]], V[F[t, 1]], V[F[t, 2]])
+                best[qi] = np.minimum(best[qi], d)
+        return best
+
+    return accel.pt_mesh_min(Q, V, F, vi, start, tri_of, loop_cpu)
 
 
 def _pt_tri(p, a, b, c):

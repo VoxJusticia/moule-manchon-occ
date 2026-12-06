@@ -1,5 +1,7 @@
 # Moule de manchon : épaississement réel de maillage et moule en CAO native
 
+*English summary: [see below](#english).*
+
 Outil personnel en Python + OpenCascade. À partir du scan 3D fermé d'un moignon (STEP ou STL), il
 génère :
 
@@ -39,6 +41,21 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
+### Accélération par carte graphique (facultatif)
+
+Avec une carte graphique NVIDIA (pilote récent), les calculs de distance (congés, épaisseurs, surfaces
+lisses) passent sur la carte graphique :
+
+```
+.venv\Scripts\python -m pip install -r requirements-gpu.txt
+```
+
+Sans carte NVIDIA, ou sans cette installation, le calcul se fait sur tous les cœurs du processeur, avec
+exactement les mêmes résultats. Le moteur utilisé est indiqué au début du journal (« Calcul : GPU … » ou
+« Calcul : CPU … ») et dans le groupe « Calcul » de l'interface, où une case permet de s'en passer
+(`MOULE_GPU=0` en ligne de commande). Sur un portable, brancher le chargeur : sur batterie, Windows
+bride fortement le processeur et la carte graphique.
+
 ## Interface graphique
 
 Double-cliquer sur **`Lancer l'application.bat`** (ou `.venv\Scripts\python -m moule_manchon.app`).
@@ -64,7 +81,8 @@ Le raccourci peut ensuite être épinglé à la barre des tâches (clic droit > 
   « Annuler ». À la fin : résumé et affichage des pièces.
 - Les réglages, zones et point d'injection s'enregistrent dans un projet `.json`.
 
-Un moule complet prend de 7 à 16 minutes selon le scan et la machine.
+Un moule complet prend environ 8 à 15 minutes selon le scan et la machine (la partie CAO, la plus
+longue, n'utilise qu'un cœur du processeur).
 
 ## Ligne de commande
 
@@ -124,8 +142,77 @@ contrôlés (résultat non vide, valide, d'un seul tenant) avec des stratégies 
 | [PySide6](https://doc.qt.io/qtforpython-6/) (Qt) | interface graphique | LGPL 3 |
 | [PyVista](https://pyvista.org/) / pyvistaqt (VTK) | vue 3D, réduction de maillage | MIT / BSD |
 | NumPy, SciPy, scikit-image, Shapely | calcul, marching cubes, géométrie 2D | BSD |
+| [CuPy](https://cupy.dev/) (facultatif) | calcul sur carte graphique NVIDIA | MIT |
 
 ## Licence
 
 [MIT](LICENSE) : vous pouvez réutiliser, modifier et redistribuer ce code, à condition de conserver la
 mention de copyright et le texte de la licence.
+
+---
+
+## English
+
+*Moule de manchon* ("liner mold") is a personal tool written in Python + OpenCascade. From a closed 3D
+scan of a residual limb (STEP or STL), it generates:
+
+- the **core** (the printable limb, with its support, locating pins and drain);
+- the **two mold halves** A and B (shell, parting plate, frame, screws, injection tube, air vents);
+- the **liner**, i.e. the silicone part: the thickened limb minus the original limb.
+
+The silicone can have a variable thickness (a base thickness plus thicker zones drawn on the skin). The
+thickening is a true offset: every point of the skin is at least at its target distance from the outer
+surface, and the resulting thickness is measured and reported. Parts are exported as STEP (valid solids)
+and STL.
+
+**Nothing to install: [try the web version (v0) in your browser](https://voxjusticia.github.io/moule-manchon-occ/).**
+It is the early version: it thickens by moving the skin along its normals, without the true offset or the
+native CAD of the Python version. Your scan stays on your computer, nothing is uploaded.
+
+This is a tool I was missing for my own work. I share it as is, in case it helps someone.
+
+> **100 % vibecoding.** All the code in this repository was written by an AI (Claude Code, by
+> Anthropic), from my instructions, tests and feedback. I did not write a single line of it by hand.
+
+The interface, the messages and the code comments are in French.
+
+### Disclaimer
+
+- **This is not a medical device.** This software is neither certified nor validated for clinical use.
+  Any part it produces must be checked by a qualified person before use.
+- The software is provided **without any warranty** (see [LICENSE](LICENSE)). Use it at your own risk.
+- No scan and no patient data are included in this repository.
+- Personal project: no support is guaranteed. You may open an issue, but an answer may take a long time,
+  or never come.
+
+### Installation (Windows)
+
+Python 3.12 or newer.
+
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+Optional, with an NVIDIA graphics card (recent driver): `.venv\Scripts\python -m pip install -r requirements-gpu.txt`.
+Distance computations then run on the GPU. Without it, everything runs on all CPU cores with exactly
+the same results (`MOULE_GPU=0` forces the CPU). On a laptop, plug in the charger: on battery, Windows
+throttles the CPU and GPU heavily.
+
+### Usage
+
+- Graphical interface: double-click **`Lancer l'application.bat`** (or `.venv\Scripts\python -m moule_manchon.app`).
+  To get a desktop and Start menu shortcut, run once `.venv\Scripts\python -m moule_manchon.raccourci`.
+- In the 3D view: left click + drag to rotate, wheel to zoom; to place a point (zone outline, injection
+  point), choose the action, then left click **without dragging** on the skin.
+- Command line: see [Ligne de commande](#ligne-de-commande) above (`zones`, `epaissir` = thicken,
+  `moule` = full mold). Any default value (`DEFAULTS` in `moule_manchon/moule.py`) can be changed with
+  `--param name=value`.
+
+A full mold takes about 8 to 15 minutes depending on the scan and the machine (the CAD part, the longest
+one, runs on a single CPU core).
+
+### License
+
+[MIT](LICENSE): you may reuse, modify and redistribute this code, provided you keep the copyright notice
+and the license text.

@@ -339,6 +339,8 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
     surfaces : "facettes" (surfaces organiques à facettes, congés par morphologie) ou "nurbs"
     (peau, cavité et coque en vraies B-splines, congés OpenCascade)."""
     t0 = time.time()
+    from . import accel
+    log(f"Calcul : {accel.describe()}")
     p = {**DEFAULTS, **{k: v for k, v in p.items() if v is not None or k in ("partAngle", "airZ")}}
     if p["zCut"] is None:
         raise ValueError("Hauteur de coupe zCut obligatoire")

@@ -1,0 +1,3 @@
+# Accélération facultative par carte graphique NVIDIA (pilote récent requis).
+# Sans elle, le calcul se fait sur le processeur, avec les mêmes résultats.
+cupy-cuda13x[ctk]>=14

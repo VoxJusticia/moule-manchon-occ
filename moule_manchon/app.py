@@ -378,6 +378,15 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow("Surfaces organiques", self.surfaces)
         self.nfaces = QtWidgets.QSpinBox(minimum=5000, maximum=500000, singleStep=10000, value=40000)
         f.addRow("Faces des surfaces organiques (facettes)", self.nfaces)
+        self.use_gpu = QtWidgets.QCheckBox("Utiliser la carte graphique (NVIDIA) si disponible")
+        self.use_gpu.setChecked(True)
+        self.use_gpu.setToolTip("Accélère les calculs de distance (congés, épaisseurs). Sans carte NVIDIA ou sans "
+                                "CuPy installé, le calcul se fait sur tous les cœurs du processeur.")
+        f.addRow(self.use_gpu)
+        self.gpu_info = QtWidgets.QLabel("")
+        self.gpu_info.setWordWrap(True)
+        f.addRow(self.gpu_info)
+        QtCore.QTimer.singleShot(0, self._detect_gpu)
         row = QtWidgets.QHBoxLayout()
         self.out_dir = QtWidgets.QLineEdit(str(ROOT / "sortie" / "moule"))
         row.addWidget(self.out_dir, 1)
@@ -432,6 +441,15 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:      # noqa: BLE001  (carte graphique sans SSAO : éclairage seul)
             pass
         pl.render()
+
+    def _detect_gpu(self):
+        from . import accel
+        d = accel.describe()
+        ok = d.startswith("GPU")
+        self.use_gpu.setEnabled(ok)
+        self.use_gpu.setChecked(ok)
+        self.gpu_info.setText(f"Calcul : {d}" if ok else
+                              f"Pas de carte graphique NVIDIA utilisable : calcul sur le processeur ({d}).")
 
     def _group(self, title, collapsed=False):
         box = QtWidgets.QGroupBox(title)
@@ -963,6 +981,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proc.setWorkingDirectory(str(ROOT))
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
+        env.insert("MOULE_GPU", "1" if self.use_gpu.isChecked() else "0")
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read_proc)
