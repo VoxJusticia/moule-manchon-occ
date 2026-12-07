@@ -22,15 +22,17 @@ from pyvistaqt import QtInteractor
 from scipy.spatial import cKDTree
 import vtk
 
+from . import aide
 from . import zones as Z
 from .moule import DEFAULTS, MoldFrame, section_info, ergot_feet, ergot_joint_check
 from .pipeline import load_skin, orient_up
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# (clé, libellé, type) ; type : "f" nombre, "t" texte, "b" case, ("c", [choix]) liste
+# (identifiant, titre, paramètres) ; paramètre : (clé, libellé, type) ; type : "f" nombre, "t" texte,
+# "b" case, ("c", [choix]) liste
 GROUPS = [
-    ("Moule moignon (support)", [
+    ("support", "Moule moignon (support)", [
         ("baseH", "Hauteur du support (mm)", "f"),
         ("ergAngles", "Ergots : angles (°)", "t"),
         ("ergW", "Largeur ergot (mm)", "f"),
@@ -45,11 +47,11 @@ GROUPS = [
         ("drainD", "Drain : Ø (mm)", "f"),
         ("drainDepth", "Drain : profondeur dans le support (mm)", "f"),
     ]),
-    ("Moule", [
+    ("moule", "Moule", [
         ("shell", "Épaisseur de coque (mm)", "f"),
         ("partOffset", "Plan de joint : décalage (mm)", "f"),
     ]),
-    ("Injection", [
+    ("injection", "Injection", [
         ("tubeID", "Tube : Ø intérieur (mm)", "f"),
         ("tubeOD", "Tube : Ø extérieur (mm)", "f"),
         ("tubeExt", "Tube : dépassement hors cadre (mm)", "f"),
@@ -57,11 +59,10 @@ GROUPS = [
         ("tubeFree", "Renfort : longueur libre au bout (mm)", "f"),
         ("tubeSupportW", "Renfort : largeur (mm, 0 = Ø ext. du tube)", "f"),
     ]),
-    ("Air sous pression", [
-        ("airOn", "Trous d'air (un par demi-moule)", "b"),
+    ("air", "Air sous pression (un trou par demi-moule)", [
         ("airD", "Trous d'air : Ø (mm)", "f"),
     ]),
-    ("Vis d'assemblage", [
+    ("vis", "Vis d'assemblage", [
         ("boltD", "Ø des trous (mm)", "f"),
         ("boltMode", "Répartition", ("c", ["pas", "nombre"])),
         ("boltPitch", "Pas entre trous (mm)", "f"),
@@ -71,7 +72,7 @@ GROUPS = [
         ("pinD", "Trous d'angle : Ø (mm)", "f"),
         ("pinInset", "Trous d'angle : retrait en haut (mm)", "f"),
     ]),
-    ("Cadre et plaque de joint", [
+    ("cadre", "Cadre et plaque de joint", [
         ("plateT", "Plaque de joint (mm / demi-moule)", "f"),
         ("bottomT", "Fond (mm)", "f"),
         ("frameWall", "Cadre (poignées) : épaisseur (mm)", "f"),
@@ -80,7 +81,7 @@ GROUPS = [
         ("sideMargin", "Marge latérale (mm)", "f"),
         ("topMargin", "Marge en haut (mm)", "f"),
     ]),
-    ("Congés", [
+    ("conges", "Congés", [
         ("filletIn", "Angles rentrants (mm)", "f"),
         ("filletOut", "Arêtes externes (mm)", "f"),
     ]),
@@ -96,71 +97,84 @@ MILESTONES = [
     ("Export moule_final_A", 0.95), ("Export moule_final_B", 0.98), ("=== Moule ===", 1.0),
 ]
 
+# parties du moule activables : identifiant -> (cochée par défaut, indispensable pour générer)
+OPTIONS = {"support": (True, True), "injection": (True, False), "air": (False, False), "vis": (True, False),
+           "cadre": (True, True), "conges": (True, False)}
+
 SIGNED = {"partOffset", "drainAngle"}     # seules valeurs pouvant être négatives
 
 PIECES = [("moule_moignon", "Noyau", "#d9c3a5"), ("moule_final_A", "Demi-moule A", "#9fb8d6"),
           ("moule_final_B", "Demi-moule B", "#b9d6a8"), ("liner", "Liner (silicone)", "#e8a0b4")]
 
 
-def _draw_icon(g, k):
-    """Main de prothèse robotique, très simplifiée (grille 64 × 64)."""
-    R = QtCore.QRectF
-    g.setRenderHint(QtGui.QPainter.Antialiasing)
-    # fond
-    grad = QtGui.QLinearGradient(0, 0, 0, 64 * k)
-    grad.setColorAt(0, QtGui.QColor("#2f6db0"))
-    grad.setColorAt(1, QtGui.QColor("#173459"))
-    g.setPen(QtCore.Qt.NoPen)
-    g.setBrush(grad)
-    g.drawRoundedRect(R(1 * k, 1 * k, 62 * k, 62 * k), 13 * k, 13 * k)
-    metal, dark, accent = QtGui.QColor("#e6ebf2"), QtGui.QColor("#7f93ad"), QtGui.QColor("#5fe0ff")
-    # avant-bras (s'affine vers le poignet) + bagues
-    arm = QtGui.QPolygonF([QtCore.QPointF(x * k, y * k) for x, y in ((22, 63), (42, 63), (39, 43), (25, 43))])
-    g.setBrush(QtGui.QColor("#c3cedb"))
-    g.drawPolygon(arm)
-    g.setBrush(dark)
-    g.drawRect(R(23.2 * k, 52 * k, 17.6 * k, 2.6 * k))
-    # poignet : articulation
-    g.setBrush(dark)
-    g.drawRoundedRect(R(24 * k, 37.5 * k, 16 * k, 6.5 * k), 3 * k, 3 * k)
-    g.setBrush(accent)
-    g.drawEllipse(QtCore.QPointF(32 * k, 40.75 * k), 2.1 * k, 2.1 * k)
-    # paume
-    g.setBrush(metal)
-    g.drawRoundedRect(R(21 * k, 23 * k, 22 * k, 15.5 * k), 4 * k, 4 * k)
-    # doigts (deux phalanges chacun)
-    for x, top in ((21.2, 11.5), (26.8, 8), (32.4, 9), (38.0, 13)):
-        g.setBrush(metal)
-        g.drawRoundedRect(R(x * k, top * k, 4.8 * k, (25 - top) * k), 2.4 * k, 2.4 * k)
-        g.setBrush(dark)
-        mid = top + (25 - top) * 0.45
-        g.drawRect(R(x * k, mid * k, 4.8 * k, 1.3 * k))
-    # pouce, incliné vers l'extérieur
-    g.save()
-    g.translate(24 * k, 32.5 * k)
-    g.rotate(-50)
-    g.setBrush(metal)
-    g.drawRoundedRect(R(-2.6 * k, -13 * k, 5.2 * k, 13.5 * k), 2.6 * k, 2.6 * k)
-    g.setBrush(dark)
-    g.drawRect(R(-2.6 * k, -7.5 * k, 5.2 * k, 1.3 * k))
-    g.restore()
+ICON_PNG = Path(__file__).resolve().parent / "icone_main.png"
 
 
 def make_icon():
-    """Icône de l'application (dessinée, sans fichier) : main de prothèse robotique simplifiée."""
+    """Icône de l'application : deux demi-moules et le liner (image icone_main.png, 512 px)."""
     icon = QtGui.QIcon()
+    src = QtGui.QPixmap(str(ICON_PNG))
     for n in (16, 24, 32, 48, 64, 128, 256):
-        pm = QtGui.QPixmap(n, n)
-        pm.fill(QtCore.Qt.transparent)
-        g = QtGui.QPainter(pm)
-        _draw_icon(g, n / 64)
-        g.end()
-        icon.addPixmap(pm)
+        icon.addPixmap(src.scaled(n, n, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
     return icon
 
 
 def _poly(V, F):
     return pv.PolyData(np.asarray(V, float), np.hstack([np.full((len(F), 1), 3), F]).ravel())
+
+
+class Section(QtWidgets.QFrame):
+    """Groupe de paramètres : flèche pour replier ; case facultative pour activer la partie du moule.
+    Partie décochée : réglages grisés (conservés) et partie absente du moule."""
+
+    def __init__(self, title, collapsed=False, toggle=None):
+        super().__init__()
+        self.title = title
+        self.setFrameShape(QtWidgets.QFrame.StyledPanel)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(4, 2, 4, 4)
+        v.setSpacing(2)
+        head = QtWidgets.QHBoxLayout()
+        head.setSpacing(2)
+        self.arrow = QtWidgets.QToolButton(autoRaise=True)
+        self.arrow.setToolTip("Replier / déplier")
+        self.arrow.clicked.connect(lambda: self.set_collapsed(self.content.isVisible()))
+        head.addWidget(self.arrow)
+        font = self.font()
+        font.setBold(True)
+        if toggle is None:
+            self.check = None
+            lab = QtWidgets.QToolButton(text=title, autoRaise=True)
+            lab.setFont(font)
+            lab.clicked.connect(lambda: self.set_collapsed(self.content.isVisible()))
+            head.addWidget(lab)
+        else:
+            self.check = QtWidgets.QCheckBox(title)
+            self.check.setFont(font)
+            self.check.setChecked(bool(toggle))
+            self.check.setToolTip("Cochée : cette partie fait partie du moule")
+            head.addWidget(self.check)
+        head.addStretch(1)
+        v.addLayout(head)
+        self.content = QtWidgets.QWidget()
+        self.form = QtWidgets.QFormLayout(self.content)
+        self.form.setContentsMargins(4, 0, 2, 2)
+        v.addWidget(self.content)
+        if self.check is not None:
+            self.check.toggled.connect(self.content.setEnabled)
+            self.content.setEnabled(self.check.isChecked())
+        self.set_collapsed(collapsed)
+
+    def set_collapsed(self, c):
+        self.content.setVisible(not c)
+        self.arrow.setArrowType(QtCore.Qt.RightArrow if c else QtCore.Qt.DownArrow)
+
+    def enabled(self):
+        return self.check is None or self.check.isChecked()
+
+    def set_enabled(self, on):
+        if self.check is not None:
+            self.check.setChecked(bool(on))
 
 
 class LoadWorker(QtCore.QObject):
@@ -262,6 +276,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # --- groupes de paramètres
         self.fields = {}
+        self.sections = {}
         g, f = self._group("Fichier")
         row = QtWidgets.QHBoxLayout()
         b = QtWidgets.QPushButton("Ouvrir…")
@@ -289,7 +304,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.zcut_slider.setRange(0, 1000)
         self.zcut_slider.valueChanged.connect(self._slider_to_zcut)
         self.zcut.valueChanged.connect(self._zcut_changed)
-        f.addRow("Hauteur de coupe (mm)", self.zcut)
+        f.addRow("Hauteur de coupe (mm)", self._with_help(self.zcut, "zCut"))
         f.addRow(self.zcut_slider)
         self.part_auto = QtWidgets.QCheckBox("auto (inclinaison du moignon + 90°)")
         self.part_auto.setChecked(True)
@@ -297,7 +312,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.part_angle.setEnabled(False)
         self.part_auto.toggled.connect(lambda on: (self.part_angle.setEnabled(not on), self.schedule_preview()))
         self.part_angle.valueChanged.connect(self.schedule_preview)
-        f.addRow("Plan de joint : angle (°)", self.part_angle)
+        f.addRow("Plan de joint : angle (°)", self._with_help(self.part_angle, "partAngle"))
         f.addRow(self.part_auto)
         self.cut_info = QtWidgets.QLabel("")
         self.cut_info.setWordWrap(True)
@@ -307,12 +322,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.liner = self._num(DEFAULTS["liner"])
         self.liner.setMinimum(0.1)
         self.liner.valueChanged.connect(self.schedule_thickness)
-        f.addRow("Épaisseur de base (mm)", self.liner)
+        f.addRow("Épaisseur de base (mm)", self._with_help(self.liner, "liner"))
         self.zone_thick = self._num(6.0)
         self.zone_thick.setMinimum(0.1)
         self.zone_thick.setToolTip("Épaisseur de la zone sélectionnée dans la liste, ou de la prochaine zone")
         self.zone_thick.valueChanged.connect(self._zone_thick_changed)
-        f.addRow("Épaisseur de la zone (mm)", self.zone_thick)
+        f.addRow("Épaisseur de la zone (mm)", self._with_help(self.zone_thick, "zoneThick"))
         row = QtWidgets.QHBoxLayout()
         self.btn_zone = QtWidgets.QPushButton("+ Nouvelle zone")
         self.btn_zone.clicked.connect(self.start_zone)
@@ -336,48 +351,48 @@ class MainWindow(QtWidgets.QMainWindow):
         bz.clicked.connect(self.delete_zone)
         f.addRow(bz)
 
-        g, f = self._group("Point d'injection")
-        row = QtWidgets.QHBoxLayout()
-        b = QtWidgets.QPushButton("Placer le point d'injection")
-        b.clicked.connect(self.start_tube)
-        row.addWidget(b)
-        b2 = QtWidgets.QPushButton("Retirer")
-        b2.clicked.connect(self.clear_tube)
-        row.addWidget(b2)
-        f.addRow(row)
-        self.tube_info = QtWidgets.QLabel("aucun")
-        f.addRow(self.tube_info)
-
-        for title, items in GROUPS:
-            g, f = self._group(title, collapsed=title not in ("Moule", "Air sous pression"))
+        for gid, title, items in GROUPS:
+            on, _req = OPTIONS.get(gid, (None, False))
+            g, f = self._group(title, collapsed=gid not in ("moule", "injection"), toggle=on, gid=gid)
+            if gid == "injection":
+                row = QtWidgets.QHBoxLayout()
+                b = QtWidgets.QPushButton("Placer le point d'injection")
+                b.clicked.connect(self.start_tube)
+                row.addWidget(b)
+                b2 = QtWidgets.QPushButton("Retirer")
+                b2.clicked.connect(self.clear_tube)
+                row.addWidget(b2)
+                f.addRow(row)
+                self.tube_info = QtWidgets.QLabel("aucun")
+                f.addRow("Point d'injection", self.tube_info)
             for key, lab, typ in items:
                 w = self._field(key, typ)
                 self.fields[key] = w
                 if typ == "b":
-                    f.addRow(w)
+                    f.addRow(self._with_help(w, key))
                 else:
-                    f.addRow(lab, w)
-            if title == "Air sous pression":
+                    f.addRow(lab, self._with_help(w, key))
+            if gid == "air":
                 self.air_auto = QtWidgets.QCheckBox("hauteur auto (milieu de la cavité)")
                 self.air_auto.setChecked(True)
                 self.air_z = self._num(100.0)
                 self.air_z.setEnabled(False)
                 self.air_auto.toggled.connect(lambda on: self.air_z.setEnabled(not on))
-                f.addRow("Hauteur depuis le bas du moule (mm)", self.air_z)
+                f.addRow("Hauteur depuis le bas du moule (mm)", self._with_help(self.air_z, "airZ"))
                 f.addRow(self.air_auto)
 
         g, f = self._group("Calcul")
         self.pas = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.2, maximum=2.0, singleStep=0.1, value=0.5)
-        f.addRow("Pas de grille (mm)", self.pas)
+        f.addRow("Pas de grille (mm)", self._with_help(self.pas, "pas"))
         self.surfaces = QtWidgets.QComboBox()
         self.surfaces.addItems(["facettes", "nurbs", "nurbs-integral"])
         self.surfaces.setCurrentText("nurbs")
         self.surfaces.setToolTip("facettes : surfaces à facettes ; nurbs : peau et cavité en vraies surfaces "
                                  "lisses, extérieur à facettes avec congés ; nurbs-integral : tout en NURBS "
                                  "(expérimental, congés coque/plaque souvent refusés)")
-        f.addRow("Surfaces organiques", self.surfaces)
+        f.addRow("Surfaces organiques", self._with_help(self.surfaces, "surfaces"))
         self.nfaces = QtWidgets.QSpinBox(minimum=5000, maximum=500000, singleStep=10000, value=40000)
-        f.addRow("Faces des surfaces organiques (facettes)", self.nfaces)
+        f.addRow("Faces des surfaces organiques (facettes)", self._with_help(self.nfaces, "nfaces"))
         self.use_gpu = QtWidgets.QCheckBox("Utiliser la carte graphique (NVIDIA) si disponible")
         self.use_gpu.setChecked(True)
         self.use_gpu.setToolTip("Accélère les calculs de distance (congés, épaisseurs). Sans carte NVIDIA ou sans "
@@ -404,6 +419,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_cancel.clicked.connect(self.cancel_run)
         row.addWidget(self.btn_cancel)
         f.addRow(row)
+        self.run_hint = QtWidgets.QLabel("")
+        self.run_hint.setWordWrap(True)
+        self.run_hint.setStyleSheet("color:#b03a2e")
+        f.addRow(self.run_hint)
         self.progress = QtWidgets.QProgressBar()
         f.addRow(self.progress)
         self.btn_open_dir = QtWidgets.QPushButton("Ouvrir le dossier des résultats")
@@ -420,6 +439,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log.setStyleSheet("font-family:Consolas,monospace;font-size:9pt")
         lv.addWidget(self.log)
         self.form.addStretch(1)
+        self.update_run_state()
 
     def setup_lights(self, *_):
         """Trois lumières liées à la caméra (face, haut-droite, contre-jour doux) ; ombres en option.
@@ -451,20 +471,60 @@ class MainWindow(QtWidgets.QMainWindow):
         self.gpu_info.setText(f"Calcul : {d}" if ok else
                               f"Pas de carte graphique NVIDIA utilisable : calcul sur le processeur ({d}).")
 
-    def _group(self, title, collapsed=False):
-        box = QtWidgets.QGroupBox(title)
-        box.setCheckable(True)
-        box.setChecked(not collapsed)
-        content = QtWidgets.QWidget()
-        f = QtWidgets.QFormLayout(content)
-        f.setContentsMargins(4, 2, 4, 2)
-        lay = QtWidgets.QVBoxLayout(box)
-        lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(content)
-        content.setVisible(not collapsed)
-        box.toggled.connect(content.setVisible)
-        self.form.addWidget(box)
-        return box, f
+    def _group(self, title, collapsed=False, toggle=None, gid=None):
+        """Groupe repliable (flèche). toggle = None : toujours actif ; sinon case « activer cette partie »."""
+        sec = Section(title, collapsed, toggle)
+        if gid:
+            self.sections[gid] = sec
+        if sec.check is not None:
+            sec.check.toggled.connect(self.update_run_state)
+        self.form.addWidget(sec)
+        return sec, sec.form
+
+    def _on(self, gid):
+        sec = self.sections.get(gid)
+        return sec is None or sec.enabled()
+
+    def _with_help(self, w, key):
+        """Champ + bouton « ? » (schéma coté et explication du paramètre)."""
+        if key not in aide.DOC:
+            return w
+        box = QtWidgets.QWidget()
+        h = QtWidgets.QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.addWidget(w, 1)
+        b = QtWidgets.QToolButton(text="?")
+        b.setFixedSize(20, 20)
+        b.setToolTip("Ce que règle ce paramètre (schéma coté)")
+        b.setStyleSheet("QToolButton{border:1px solid #8a9bb0;border-radius:10px;font-weight:bold;color:#2f6db0;"
+                        "background:#eef3fa} QToolButton:hover{background:#d6e4f5}")
+        b.clicked.connect(lambda _=False, k=key: aide.show_help(self, k))
+        h.addWidget(b)
+        return box
+
+    def update_run_state(self, *_):
+        """« Générer » grisé tant qu'il manque quelque chose d'indispensable (raison affichée dessous)."""
+        if not hasattr(self, "btn_run"):
+            return
+        manque = []
+        if self.V is None:
+            manque.append("ouvrir le moignon (STEP ou STL)")
+        elif self.info is None:
+            manque.append("choisir une hauteur de coupe qui coupe le moignon")
+        for gid, (_on, req) in OPTIONS.items():
+            if req and not self._on(gid):
+                manque.append(f"cocher « {self.sections[gid].title} » (indispensable)")
+        if self._on("injection") and self.tube is None:
+            manque.append("placer le point d'injection (ou décocher « Injection »)")
+        busy = self.proc is not None
+        self.btn_run.setEnabled(not manque and not busy)
+        txt = "" if busy or not manque else "Pour générer : " + " ; ".join(manque) + "."
+        if not busy and not self._on("conges"):
+            txt += ("<br>" if txt else "") + ("Attention, sans congés la coque s'amincit par endroits "
+                                              "(1,5 mm mesuré à l'essai pour 3 mm demandés).")
+        self.run_hint.setText(txt)
+        self.btn_run.setToolTip(txt)
 
     def _num(self, v, dec=2, signed=False):
         w = QtWidgets.QDoubleSpinBox(decimals=dec, minimum=-1e5 if signed else 0.0, maximum=1e5, singleStep=0.5)
@@ -474,7 +534,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _field(self, key, typ):
         v = DEFAULTS.get(key)
         if typ == "b":
-            w = QtWidgets.QCheckBox(dict((k, l) for _, it in GROUPS for k, l, _t in it)[key])
+            w = QtWidgets.QCheckBox(dict((k, l) for _, _, it in GROUPS for k, l, _t in it)[key])
             w.setChecked(bool(v))
         elif typ == "t":
             w = QtWidgets.QLineEdit(str(v))
@@ -578,6 +638,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._set_mode(None)
         self._rebuild_zone_list()
         self.tube_info.setText("aucun")
+        self.update_run_state()
         self.plotter.clear()
         self.plotter.add_axes()
         self.setup_lights()
@@ -624,6 +685,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:      # noqa: BLE001
             info = None
         self.info = info
+        self.update_run_state()
         if info is None:
             self.cut_info.setText("Pas de section à cette hauteur.")
             self.refresh_layers()
@@ -838,6 +900,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def clear_tube(self):
         self.tube = None
         self.tube_info.setText("aucun")
+        self.update_run_state()
         self._draw_marks()
 
     # ------------------------------------------------------------------ clic sur la peau
@@ -883,6 +946,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tube = q
             self.tube_info.setText("({:.1f}, {:.1f}, {:.1f})".format(*q))
             self._set_mode(None)
+            self.update_run_state()
             self.say("Point d'injection placé.")
         self._draw_marks()
 
@@ -899,13 +963,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ projet
     def collect(self):
-        params = {k: self._get(k) for _, it in GROUPS for k, _, _ in it}
+        params = {k: self._get(k) for _, _, it in GROUPS for k, _, _ in it}
         if not params.get("tubeSupportW"):
             params["tubeSupportW"] = None
         params.update(zCut=self.zcut.value(), liner=self.liner.value(),
                       partAngle=None if self.part_auto.isChecked() else self.part_angle.value(),
-                      airZ=None if self.air_auto.isChecked() else self.air_z.value())
+                      airZ=None if self.air_auto.isChecked() else self.air_z.value(),
+                      airOn=1 if self._on("air") else 0)
         return dict(entree=self.path, axe=self.axis.currentText(), params=params, zones=self.zones,
+                    parties={gid: self._on(gid) for gid in OPTIONS},
                     tubes=[self.tube] if self.tube is not None else [], pas=self.pas.value(),
                     faces_organiques=self.nfaces.value(), surfaces=self.surfaces.currentText(),
                     sortie=self.out_dir.text())
@@ -932,6 +998,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.part_auto.setChecked(prm.get("partAngle") is None)
             if prm.get("partAngle") is not None:
                 self.part_angle.setValue(prm["partAngle"])
+            parties = dict(cfg.get("parties") or {})
+            parties.setdefault("air", bool(prm.get("airOn", 0)))
+            for gid, on in parties.items():
+                if gid in self.sections:
+                    self.sections[gid].set_enabled(on)
             self.air_auto.setChecked(prm.get("airZ") is None)
             if prm.get("airZ") is not None:
                 self.air_z.setValue(prm["airZ"])
@@ -941,6 +1012,7 @@ class MainWindow(QtWidgets.QMainWindow):
             t = cfg.get("tubes") or []
             self.tube = t[0] if t else None
             self.tube_info.setText("aucun" if self.tube is None else "({:.1f}, {:.1f}, {:.1f})".format(*self.tube))
+            self.update_run_state()
             self.pas.setValue(cfg.get("pas", 0.5))
             self.nfaces.setValue(cfg.get("faces_organiques", 40000))
             self.surfaces.setCurrentText(cfg.get("surfaces", "nurbs"))
@@ -967,9 +1039,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.info is None:
             QtWidgets.QMessageBox.warning(self, "Moule", "Pas de section à la hauteur de coupe choisie.")
             return
-        if self.proc is not None:
+        if self.proc is not None or not self.btn_run.isEnabled():
             return
         cfg = self.collect()
+        # parties décochées : absentes du moule (les réglages restent enregistrés dans le projet)
+        prm = cfg["params"]
+        if not self._on("injection"):
+            cfg["tubes"] = []
+        if not self._on("vis"):
+            prm.update(boltMode="nombre", boltN=0, pinOn=0)
+        if not self._on("conges"):
+            prm.update(filletIn=0, filletOut=0)
         out = Path(cfg["sortie"])
         out.mkdir(parents=True, exist_ok=True)
         cfg_path = out / "projet.json"
@@ -1023,8 +1103,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tick.stop()
         ok = code == 0
         self.proc = None
-        self.btn_run.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        self.update_run_state()
         if not ok:
             self.say("Échec ou annulation : voir le journal.")
             return

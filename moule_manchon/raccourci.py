@@ -2,7 +2,7 @@
 
     python -m moule_manchon.raccourci
 
-Crée `moule_manchon/icone_main.ico` (dessinée par le programme, plusieurs tailles), puis un raccourci
+Crée `moule_manchon/icone_moule.ico` (depuis icone_main.png, plusieurs tailles), puis un raccourci
 « Moule de manchon » sur le Bureau et dans le menu Démarrer. Le raccourci lance l'interface avec le
 Python de l'environnement (.venv), sans fenêtre de console.
 """
@@ -23,13 +23,13 @@ NOM = "Moule de manchon"
 
 def write_ico(path, sizes=(16, 24, 32, 48, 64, 128, 256)):
     """Fichier .ico multi-tailles (images PNG intégrées, format accepté depuis Windows Vista)."""
-    from .app import make_icon
-    icon = make_icon()
+    from .app import ICON_PNG
+    src = QtGui.QImage(str(ICON_PNG))
     pngs = []
-    for n in sizes:
+    for n in sizes:          # taille exacte en pixels (icon.pixmap tiendrait compte du zoom de l'écran)
         buf = QtCore.QBuffer()
         buf.open(QtCore.QIODevice.WriteOnly)
-        icon.pixmap(n, n).toImage().save(buf, "PNG")
+        src.scaled(n, n, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation).save(buf, "PNG")
         pngs.append((n, bytes(buf.data())))
     head = struct.pack("<HHH", 0, 1, len(pngs))
     off = 6 + 16 * len(pngs)
@@ -60,8 +60,9 @@ def main():
     if sys.platform != "win32":
         sys.exit("Raccourcis : Windows seulement.")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)   # noqa: F841
-    ico = PKG / "icone_main.ico"   # nom changé avec l'icône : Windows garde en cache l'image par chemin
-    (PKG / "icone.ico").unlink(missing_ok=True)
+    ico = PKG / "icone_moule.ico"   # nom changé avec l'icône : Windows garde en cache l'image par chemin
+    for old in ("icone.ico", "icone_main.ico"):
+        (PKG / old).unlink(missing_ok=True)
     write_ico(ico)
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe

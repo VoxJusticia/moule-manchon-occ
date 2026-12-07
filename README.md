@@ -69,8 +69,13 @@ fenêtre de console), lancer une fois :
 
 Le raccourci peut ensuite être épinglé à la barre des tâches (clic droit > Épingler).
 
-- Panneau de gauche : fichier et axe vertical, coupe et plan de joint, silicone et zones, point
-  d'injection, moule, air, vis, cadre, congés, calcul. Les groupes se replient en cliquant sur leur titre.
+- Panneau de gauche : fichier et axe vertical, coupe et plan de joint, silicone et zones, support,
+  moule, injection, air, vis, cadre, congés, calcul. La flèche replie un groupe. La case dans le titre
+  active ou retire cette partie du moule : support et cadre sont indispensables ; injection, vis et congés
+  sont cochés par défaut, l'air sous pression non. « Générer » reste grisé tant qu'il manque quelque
+  chose (la raison est affichée dessous).
+- Bouton **?** à côté de chaque réglage : schéma coté et explication. Les mêmes pages sont dans
+  [docs/PARAMETRES.md](docs/PARAMETRES.md).
 - Vue 3D : clic gauche + glisser pour tourner, molette pour zoomer. Pour placer un point (contour d'une
   zone, région à épaissir, point d'injection) : choisir l'action, puis clic gauche **sans glisser** sur la
   peau. La zone sélectionnée dans la liste est entourée en rouge ; son épaisseur se modifie directement.
@@ -203,6 +208,9 @@ throttles the CPU and GPU heavily.
 
 - Graphical interface: double-click **`Lancer l'application.bat`** (or `.venv\Scripts\python -m moule_manchon.app`).
   To get a desktop and Start menu shortcut, run once `.venv\Scripts\python -m moule_manchon.raccourci`.
+- Each setting has a **?** button showing a dimensioned diagram; the same pages are in
+  [docs/PARAMETRES.md](docs/PARAMETRES.md) (French and English). The check box in a group title adds or
+  removes that part of the mold; "Générer" (generate) stays greyed out while something required is missing.
 - In the 3D view: left click + drag to rotate, wheel to zoom; to place a point (zone outline, injection
   point), choose the action, then left click **without dragging** on the skin.
 - Command line: see [Ligne de commande](#ligne-de-commande) above (`zones`, `epaissir` = thicken,
