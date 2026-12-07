@@ -1161,7 +1161,7 @@ def main():
     app.setWindowIcon(make_icon())
     w = MainWindow()
     w.setWindowIcon(make_icon())
-    w.show()
+    w.showMaximized()          # agrandie à l'ouverture (barre de titre et barre des tâches conservées)
     if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
         w.load(sys.argv[1])
     sys.exit(app.exec())
