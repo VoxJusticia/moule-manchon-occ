@@ -356,9 +356,42 @@ def repair_closed(V, F, max_iter=8):
     raise ValueError("maillage non réparable après décimation")
 
 
+def remesh_uniform(V, F, target_tris, log=print):
+    """Remaillage en triangles réguliers, de taille uniforme (regroupement ACVD, bibliothèque pyacvd),
+    sommets reprojetés sur la surface d'origine. Plus simple à reprendre dans un logiciel de CAO
+    que la décimation, qui étire les triangles sur les parois planes. None si pyacvd est absent."""
+    import os
+    # facultatif (MOULE_REMAILLAGE=1) : à l'essai, la coque uniforme fait parfois échouer le premier
+    # assemblage OpenCascade (repli bien plus long) et amincit un peu la coque (2,99 mm pour 3)
+    if os.environ.get("MOULE_REMAILLAGE", "0").strip() not in ("1", "oui", "true"):
+        return None
+    try:
+        import pyacvd
+    except ImportError:
+        return None
+    import pyvista as pv
+    if target_tris >= len(F):
+        return V, F
+    m = pv.PolyData(np.asarray(V, float), np.hstack([np.full((len(F), 1), 3), F]).ravel())
+    cl = pyacvd.Clustering(m)
+    cl.cluster(target_tris // 2 + 2)          # surface fermée : triangles ≈ 2 × sommets
+    out = cl.create_mesh()
+    P = np.asarray(out.points, float)
+    Fu = out.faces.reshape(-1, 4)[:, 1:].astype(np.int64)
+    _, cp = m.find_closest_cell(P, return_closest_point=True)
+    P = np.asarray(cp, float)
+    vol = lambda X, G: np.einsum("ij,ij->i", X[G[:, 0]], np.cross(X[G[:, 1]], X[G[:, 2]])).sum()
+    if np.sign(vol(P, Fu)) != np.sign(vol(np.asarray(V, float), np.asarray(F))):
+        Fu = Fu[:, ::-1].copy()               # même orientation que l'original
+    log(f"  remaillage uniforme : {len(F):,} -> {len(Fu):,} triangles")
+    return P, Fu
+
+
 def decimate_closed(V, F, target_tris, log=print):
-    """Décimation puis réparation : le résultat est toujours fermé et manifold."""
-    Vd, Fd = decimate(V, F, target_tris, log=log)
+    """Réduction (remaillage uniforme si pyacvd est installé, sinon décimation) puis réparation :
+    le résultat est toujours fermé et manifold."""
+    r = remesh_uniform(V, F, target_tris, log=log)
+    Vd, Fd = r if r is not None else decimate(V, F, target_tris, log=log)
     from .io_occ import edge_check
     Vd, Fd = np.asarray(Vd, float), np.asarray(Fd, np.int64)
     for _ in range(3):

@@ -35,6 +35,7 @@ DEFAULTS = dict(
     drainOn=1, drainD=19.35, drainDepth=5, drainAngle=75,  # rainure de drain sur le support
     liner=3,              # épaisseur silicone de base
     shell=3,              # épaisseur coque du moule
+    ringExtra=5,          # paroi autour du support : dépasse la coque de tant (épaisseur = silicone + coque + ringExtra)
     partAngle=None,       # angle (°) de la normale au plan de joint, None = auto
     partOffset=0,         # décalage du plan de joint (mm)
     plateT=3,             # épaisseur plaque de joint (par demi-moule)
@@ -369,6 +370,7 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
     Vb[:, 2] = 0.0
     Vs = np.vstack([Vt, Vb])
     Ts = np.concatenate([Tt, Tt[L]])
+    t_cut = float(Tt[L].max())        # silicone le plus épais au bord de coupe (zones comprises)
     bot = nT + np.arange(len(L))
     quads = [[int(L[(k + 1) % len(L)]), int(L[k]), int(bot[k]), int(bot[(k + 1) % len(L)])] for k in range(len(L))]
     bottom_poly = list(bot[::-1])
@@ -514,7 +516,10 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
             q = hull.intersection(keep)
             if q.area > 1e-6:
                 pockets.append(O.extrude(O.poly_face(np.array(q.exterior.coords)[:-1]), e["z0"], e["z0"] + e["hh"]))
-    ring_poly = unary_union([Polygon(polyM).buffer(p["baseClear"] + p["shell"], quad_segs=64)]
+    # paroi autour du support : plus épaisse que la coque pour l'impression ; elle dépasse la coque
+    # (silicone au bord de coupe + coque) de ringExtra
+    ring_t = p["baseClear"] + t_cut + p["shell"] + p["ringExtra"]
+    ring_poly = unary_union([Polygon(polyM).buffer(ring_t, quad_segs=64)]
                             + [Polygon(e["foot"]).buffer(p["shell"], quad_segs=64) for e in raw])
     if ring_poly.geom_type != "Polygon":
         ring_poly = max(shapely.get_parts(ring_poly), key=lambda g: g.area)

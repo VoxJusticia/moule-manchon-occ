@@ -49,6 +49,7 @@ GROUPS = [
     ]),
     ("moule", "Moule", [
         ("shell", "Épaisseur de coque (mm)", "f"),
+        ("ringExtra", "Paroi du support : dépassement de la coque (mm)", "f"),
         ("partOffset", "Plan de joint : décalage (mm)", "f"),
     ]),
     ("injection", "Injection", [
@@ -197,7 +198,8 @@ class LoadWorker(QtCore.QObject):
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Moule de manchon (OpenCascade)")
+        from . import __version__
+        self.setWindowTitle(f"Moule de manchon — v{__version__}")
         self.resize(1500, 950)
         self.path = None
         self.V0 = self.F = self.V = None
@@ -398,6 +400,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.use_gpu.setToolTip("Accélère les calculs de distance (congés, épaisseurs). Sans carte NVIDIA ou sans "
                                 "CuPy installé, le calcul se fait sur tous les cœurs du processeur.")
         f.addRow(self.use_gpu)
+        self.uniform = QtWidgets.QCheckBox("Coque à facettes en triangles uniformes (expérimental)")
+        self.uniform.setToolTip("Triangles réguliers, plus simples à reprendre dans Fusion ou un autre logiciel de CAO. "
+                                "À l'essai : assemblage parfois beaucoup plus long et coque amincie de quelques "
+                                "centièmes de mm.")
+        f.addRow(self.uniform)
         self.gpu_info = QtWidgets.QLabel("")
         self.gpu_info.setWordWrap(True)
         f.addRow(self.gpu_info)
@@ -1062,6 +1069,7 @@ class MainWindow(QtWidgets.QMainWindow):
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
         env.insert("MOULE_GPU", "1" if self.use_gpu.isChecked() else "0")
+        env.insert("MOULE_REMAILLAGE", "1" if self.uniform.isChecked() else "0")
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read_proc)

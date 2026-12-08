@@ -2,7 +2,7 @@
 
     python -m moule_manchon.raccourci
 
-Crée `moule_manchon/icone_moule.ico` (depuis icone_main.png, plusieurs tailles), puis un raccourci
+Crée `moule_manchon/icone_v2.ico` (depuis icone_main.png, plusieurs tailles), puis un raccourci
 « Moule de manchon » sur le Bureau et dans le menu Démarrer. Le raccourci lance l'interface avec le
 Python de l'environnement (.venv), sans fenêtre de console.
 """
@@ -60,8 +60,8 @@ def main():
     if sys.platform != "win32":
         sys.exit("Raccourcis : Windows seulement.")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)   # noqa: F841
-    ico = PKG / "icone_moule.ico"   # nom changé avec l'icône : Windows garde en cache l'image par chemin
-    for old in ("icone.ico", "icone_main.ico"):
+    ico = PKG / "icone_v2.ico"   # nom changé avec l'icône : Windows garde en cache l'image par chemin
+    for old in ("icone.ico", "icone_main.ico", "icone_moule.ico"):
         (PKG / old).unlink(missing_ok=True)
     write_ico(ico)
     exe = Path(sys.executable)

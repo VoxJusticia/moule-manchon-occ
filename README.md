@@ -147,6 +147,7 @@ contrôlés (résultat non vide, valide, d'un seul tenant) avec des stratégies 
 | [PySide6](https://doc.qt.io/qtforpython-6/) (Qt) | interface graphique | LGPL 3 |
 | [PyVista](https://pyvista.org/) / pyvistaqt (VTK) | vue 3D, réduction de maillage | MIT / BSD |
 | NumPy, SciPy, scikit-image, Shapely | calcul, marching cubes, géométrie 2D | BSD |
+| [pyacvd](https://github.com/pyvista/pyacvd) | option : coque en triangles réguliers | MIT |
 | [CuPy](https://cupy.dev/) (facultatif) | calcul sur carte graphique NVIDIA | MIT |
 
 ## Licence

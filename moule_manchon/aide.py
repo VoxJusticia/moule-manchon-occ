@@ -172,6 +172,9 @@ def v_face(k):
     sil = lambda r: (f"M {280 - r},{ZB - 16} L {280 - r},150 A {r},{80 + r - 115} 0 0 1 {280 + r},150 "
                      f"L {280 + r},{ZB - 16}")
     s.path(sil(115) + " Z", SHELL)
+    # paroi autour du support : dépasse la coque (silicone + coque + dépassement)
+    s.rect(280 - 127, 270, 254, ZB - 16 - 270, SHELL, ACC if k == "ringExtra" else INK, 1.6 if k == "ringExtra" else 1.5)
+    s.rect(281 - 115, 268, 228, 6, SHELL, SHELL, 0)
     s.path(sil(88) + " Z", SIL)
     s.path("M 222,270 L 222,165 A 58,62 0 0 1 338,165 L 338,270 Z", CORE)
     s.rect(222, 270, 116, ZB - 16 - 270, CORE)
@@ -215,6 +218,9 @@ def v_face(k):
         s.line(400, ZT, 425, ZT, ACC, 1)
     elif k == "bottomT":
         s.dim(440, ZB, 440, ZB - 16, "fond", off=20)
+    elif k == "ringExtra":
+        s.dim(165, 300, 153, 300, "dépassement", off=0, tdx=-40, tdy=-26)
+        s.text(280, 46, "paroi du moule autour du support", ACC, 12, bold=True)
     elif k == "boltD":
         x, y = pts[1]
         s.leader(x + 4, y - 4, x + 60, y - 40, "Ø trou")
@@ -492,6 +498,13 @@ DOC = {
     "drainDepth": ("Drain : profondeur", "Drain: depth", "support",
                    "Profondeur de la rainure dans le support, mesurée depuis son contour.",
                    "Depth of the groove into the support, measured from its outline."),
+    "ringExtra": ("Paroi du support : dépassement de la coque", "Support wall: protrusion past the shell", "face",
+                  "Paroi du moule autour du logement du support (en bas du moule). Elle est plus épaisse que la coque "
+                  "pour faciliter l'impression : épaisseur = silicone au bord de coupe + coque + cette valeur, "
+                  "donc elle dépasse la coque de cette valeur.",
+                  "Mold wall around the support pocket (bottom of the mold). It is thicker than the shell to ease "
+                  "printing: thickness = silicone at the cut edge + shell + this value, so it sticks out past the "
+                  "shell by this value."),
     "shell": ("Épaisseur de coque", "Shell thickness", "dessus",
               "Épaisseur de la coque du moule autour du silicone.", "Thickness of the mold shell around the silicone."),
     "tubeID": ("Tube : Ø intérieur", "Tube: inner diameter", "tube", "Diamètre du passage du silicone.",
@@ -578,9 +591,11 @@ DOC = {
                  "facettes: everything as small flat faces. nurbs-integral: everything NURBS (experimental)."),
     "nfaces": ("Faces des surfaces organiques", "Organic surface faces", None,
                "Nombre de triangles des surfaces à facettes (coque extérieure). Plus = plus fidèle, fichiers plus "
-               "lourds, calcul plus long.",
+               "lourds, calcul plus long. Option « triangles uniformes » (expérimentale) : triangles réguliers, plus "
+               "simples à reprendre dans un logiciel de CAO.",
                "Number of triangles of the faceted surfaces (outer shell). More = more faithful, heavier files, "
-               "longer computation."),
+               "longer computation. \"Uniform triangles\" option (experimental): regular triangles, easier to edit "
+               "in CAD software."),
 }
 
 
@@ -647,7 +662,7 @@ def write_docs(root=None):
               ("Moule moignon (support)", "Core (support)",
                ["baseH", "ergAngles", "ergW", "ergDepth", "ergH", "ergZ", "ergClear", "ergFillet", "baseClear",
                 "drainOn", "drainAngle", "drainD", "drainDepth"]),
-              ("Moule", "Mold", ["shell"]),
+              ("Moule", "Mold", ["shell", "ringExtra"]),
               ("Injection", "Injection", ["tubeID", "tubeOD", "tubeExt", "tubeSupport", "tubeFree", "tubeSupportW"]),
               ("Air sous pression", "Compressed air", ["airD", "airZ"]),
               ("Vis d'assemblage", "Assembly bolts", ["boltD", "boltMode", "boltPitch", "boltN", "boltOffset",

@@ -206,6 +206,16 @@ Profondeur de la rainure dans le support, mesurée depuis son contour.
 
 *Thickness of the mold shell around the silicone.*
 
+### Paroi du support : dépassement de la coque / Support wall: protrusion past the shell
+
+`ringExtra` — défaut / default : `5`
+
+![Paroi du support : dépassement de la coque](schemas/ringExtra.svg)
+
+Paroi du moule autour du logement du support (en bas du moule). Elle est plus épaisse que la coque pour faciliter l'impression : épaisseur = silicone au bord de coupe + coque + cette valeur, donc elle dépasse la coque de cette valeur.
+
+*Mold wall around the support pocket (bottom of the mold). It is thicker than the shell to ease printing: thickness = silicone at the cut edge + shell + this value, so it sticks out past the shell by this value.*
+
 ## Injection / Injection
 
 ### Tube : Ø intérieur / Tube: inner diameter
@@ -488,6 +498,6 @@ nurbs : peau et cavité en vraies surfaces lisses (B-spline), extérieur à face
 
 `nfaces` — défaut / default : `—`
 
-Nombre de triangles des surfaces à facettes (coque extérieure). Plus = plus fidèle, fichiers plus lourds, calcul plus long.
+Nombre de triangles des surfaces à facettes (coque extérieure). Plus = plus fidèle, fichiers plus lourds, calcul plus long. Option « triangles uniformes » (expérimentale) : triangles réguliers, plus simples à reprendre dans un logiciel de CAO.
 
-*Number of triangles of the faceted surfaces (outer shell). More = more faithful, heavier files, longer computation.*
+*Number of triangles of the faceted surfaces (outer shell). More = more faithful, heavier files, longer computation. "Uniform triangles" option (experimental): regular triangles, easier to edit in CAD software.*
