@@ -1133,7 +1133,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proc.setWorkingDirectory(chemins.dossier_travail())
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
-        env.insert("PYTHONUNBUFFERED", "1")      # progression lue au fil de l'eau (exécutable : pas de -u)
         env.insert("MORPHEUS_GPU", "1" if self.use_gpu.isChecked() else "0")
         env.insert("MORPHEUS_REMAILLAGE", "1" if self.uniform.isChecked() else "0")
         self.proc.setProcessEnvironment(env)
@@ -1141,13 +1140,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proc.readyReadStandardOutput.connect(self._read_proc)
         self.proc.finished.connect(self._proc_done)
         cmd = chemins.commande_calcul()
-        if sys.platform == "win32" and chemins.FIGE:     # calcul (console) sans fenêtre noire
-            try:
-                def _sans_console(a):
-                    a.flags |= 0x08000000                # CREATE_NO_WINDOW
-                self.proc.setCreateProcessArgumentsModifier(_sans_console)
-            except Exception:      # noqa: BLE001
-                pass
         self.proc.start(cmd[0], cmd[1:] + ["moule", cfg["entree"], "-o", str(out), "--config", str(cfg_path)])
         self.t_start = time.time()
         self.result_dir = str(out)
@@ -1245,7 +1237,7 @@ def demarrer(app, fichiers=(), ecran=None):
         w.activateWindow()
     # fiche de liens : les autres applis compatibles peuvent nous envoyer des fichiers
     liens.enregistrer("Morpheus", __version__, chemins.commande_appli(), [".step", ".stp", ".stl", ".json"],
-                      None if chemins.FIGE else chemins.ROOT)
+                      chemins.ROOT)
     fichiers = [f for f in fichiers if Path(f).exists()]
     projets = [f for f in fichiers if Path(f).suffix.lower() == ".json"]
     scans = [f for f in fichiers if Path(f).suffix.lower() in (".step", ".stp", ".stl")]

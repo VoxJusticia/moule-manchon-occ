@@ -12,11 +12,6 @@ génère :
 Le silicone peut avoir une épaisseur variable (épaisseur de base plus des zones plus épaisses tracées sur
 la peau). Les pièces sortent en STEP (solides valides) et en STL.
 
-**Application à télécharger (Windows, macOS, Linux) : [page de téléchargement](https://voxjusticia.github.io/morpheus/telecharger/).**
-Tout est inclus (Python, OpenCascade, calcul sur carte graphique NVIDIA), rien d'autre à installer.
-Sous Windows, le mini installateur pose l'appli pour votre compte seulement (sans droits administrateur) ;
-relancé, il propose de la mettre à jour ou de la désinstaller, et n'enlève que ce qu'il a lui-même posé.
-
 **Sans rien installer : [essayer la version web (v0) dans le navigateur](https://voxjusticia.github.io/morpheus/).**
 C'est la version de départ : elle épaissit en déplaçant la peau le long de ses normales, sans le vrai
 décalage ni la CAO native de la version Python. Le scan reste sur votre ordinateur, rien n'est envoyé.
@@ -160,8 +155,6 @@ contrôlés (résultat non vide, valide, d'un seul tenant) avec des stratégies 
 | NumPy, SciPy, scikit-image, Shapely | calcul, marching cubes, géométrie 2D | BSD |
 | [pyacvd](https://github.com/pyvista/pyacvd) | option : coque en triangles réguliers | MIT |
 | [CuPy](https://cupy.dev/) (facultatif) | calcul sur carte graphique NVIDIA | MIT |
-| Bibliothèques CUDA d'NVIDIA (exécutables Windows et Linux) | compilateur de noyaux, BLAS | redistribuables NVIDIA |
-| [PyInstaller](https://pyinstaller.org/), [Inno Setup](https://jrsoftware.org/isinfo.php) | construction des exécutables et de l'installateur | GPL avec exception / libre |
 
 ## Licence
 
@@ -194,11 +187,6 @@ This is a tool I was missing for my own work. I share it as is, in case it helps
 > Anthropic), from my instructions, tests and feedback. I did not write a single line of it by hand.
 
 The interface, the messages and the code comments are in French.
-
-**Download the app (Windows, macOS, Linux): [download page](https://voxjusticia.github.io/morpheus/telecharger/).**
-Everything is included (Python, OpenCascade, NVIDIA GPU acceleration). On Windows, the small installer
-installs for your account only (no admin rights); run it again to update or uninstall, it only removes
-what it installed itself.
 
 ### Disclaimer
 

@@ -115,7 +115,7 @@ def lancer(fichiers=()):
         txt = traceback.format_exc()
         try:
             from .chemins import dossier_cache
-            journal = dossier_cache().parent / "erreur_demarrage.txt"
+            journal = dossier_cache() / "erreur_demarrage.txt"
             journal.parent.mkdir(parents=True, exist_ok=True)
             journal.write_text(txt, encoding="utf-8")
         except OSError:

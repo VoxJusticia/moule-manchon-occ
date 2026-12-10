@@ -17,24 +17,6 @@ import numpy as np
 _STATE = {}
 
 
-def _cuda_embarque():
-    """Exécutable : CUDA (runtime, compilateur de noyaux, en-têtes) est livré dans _internal/nvidia."""
-    import sys
-    from pathlib import Path
-    if not getattr(sys, "frozen", False):
-        return
-    base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    cu = base / "nvidia" / "cu13"
-    if not cu.exists():
-        return
-    os.environ.setdefault("CUDA_PATH", str(cu))
-    for d in (cu / "bin" / "x86_64", cu / "bin", cu / "lib"):
-        if d.exists():
-            if hasattr(os, "add_dll_directory"):
-                os.add_dll_directory(str(d))
-            os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
-
-
 def gpu():
     """Module CuPy si un GPU NVIDIA utilisable est présent (testé une fois), sinon None."""
     if "cp" in _STATE:
@@ -42,7 +24,6 @@ def gpu():
     cp = None
     if os.environ.get("MORPHEUS_GPU", "1").strip() not in ("0", "non", "false", "False"):
         try:
-            _cuda_embarque()
             import cupy
             if cupy.cuda.runtime.getDeviceCount() > 0:
                 k = _kernel(cupy)                                    # compile et exécute un essai

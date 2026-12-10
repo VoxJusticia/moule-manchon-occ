@@ -21,9 +21,3 @@ ETAT_TRAVAUX.md
 # icône générée par morpheus.raccourci
 morpheus/*.ico
 
-# exécutables construits
-dist/
-build/
-packaging/icone.ico
-packaging/icone.icns
-build_log.txt

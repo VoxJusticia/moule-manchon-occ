@@ -52,7 +52,7 @@ def main(argv=None):
         from .demarrage import lancer
         return lancer(argv)
     if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)   # progression visible tout de suite
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="morpheus", description="Épaississement réel de maillage (OpenCascade)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
