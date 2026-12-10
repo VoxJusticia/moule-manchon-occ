@@ -143,7 +143,7 @@ def write_stl(path, V, F):
     rec["n"] = n
     rec["v"] = np.stack([a, b, c], axis=1)
     with open(path, "wb") as f:
-        f.write(b"moule_manchon".ljust(80, b" "))
+        f.write(b"morpheus".ljust(80, b" "))
         f.write(struct.pack("<I", len(F)))
         f.write(rec.tobytes())
 

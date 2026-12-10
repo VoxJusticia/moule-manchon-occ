@@ -1,9 +1,9 @@
 """Interface graphique (Qt + vue 3D pyvista).
 
-    python -m moule_manchon.app
+    python -m morpheus.app
 
 Panneau de paramètres à gauche (mêmes groupes que l'outil web), vue 3D à droite.
-Le calcul du moule tourne dans un processus séparé (python -m moule_manchon moule
+Le calcul du moule tourne dans un processus séparé (python -m morpheus moule
 --config ...) : la fenêtre reste fluide et le calcul peut être annulé.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pyvistaqt import QtInteractor
 from scipy.spatial import cKDTree
 import vtk
 
-from . import aide
+from . import aide, chemins, liens
 from . import zones as Z
 from .moule import DEFAULTS, MoldFrame, section_info, ergot_feet, ergot_joint_check
 from .pipeline import load_skin, orient_up
@@ -199,7 +199,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         from . import __version__
-        self.setWindowTitle(f"Moule de manchon — v{__version__}")
+        self.setWindowTitle(f"Morpheus — v{__version__}")
         self.resize(1500, 950)
         self.path = None
         self.V0 = self.F = self.V = None
@@ -244,7 +244,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for key, lab in [("peau", "Peau"), ("coupe", "Plan de coupe"), ("joint", "Plan de joint"),
                          ("carte", "Carte des épaisseurs")] + [(k, l) for k, l, _ in PIECES]:
             cb = QtWidgets.QCheckBox(lab)
-            cb.setChecked(key not in ("carte", "liner"))
+            # « Plan de coupe » (plan, support et ergots en aperçu) caché au départ : seule la pièce est affichée
+            cb.setChecked(key not in ("carte", "liner", "coupe"))
             cb.toggled.connect(self.refresh_skin if key == "carte" else self.refresh_layers)
             bar.addWidget(cb)
             self.layer_boxes[key] = cb
@@ -410,7 +411,7 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow(self.gpu_info)
         QtCore.QTimer.singleShot(0, self._detect_gpu)
         row = QtWidgets.QHBoxLayout()
-        self.out_dir = QtWidgets.QLineEdit(str(ROOT / "sortie" / "moule"))
+        self.out_dir = QtWidgets.QLineEdit(str(chemins.dossier_resultats() / "moule"))
         row.addWidget(self.out_dir, 1)
         bb = QtWidgets.QPushButton("…")
         bb.clicked.connect(self.pick_out_dir)
@@ -434,8 +435,16 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow(self.progress)
         self.btn_open_dir = QtWidgets.QPushButton("Ouvrir le dossier des résultats")
         self.btn_open_dir.setEnabled(False)
-        self.btn_open_dir.clicked.connect(lambda: os.startfile(self.result_dir) if self.result_dir else None)
+        self.btn_open_dir.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
+            QtCore.QUrl.fromLocalFile(self.result_dir)) if self.result_dir else None)
         f.addRow(self.btn_open_dir)
+        # envoi des pièces vers une autre appli compatible (fiches de liens.py), si elle est installée
+        self.btn_send = QtWidgets.QPushButton("Envoyer les pièces vers…")
+        self.btn_send.setEnabled(False)
+        self.btn_send.setToolTip("Ouvre le noyau, les deux demi-moules et le liner dans une autre appli")
+        self._send_menu = QtWidgets.QMenu(self.btn_send)
+        self.btn_send.clicked.connect(self._open_send_menu)
+        f.addRow(self.btn_send)
         self.summary = QtWidgets.QLabel("")
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
@@ -767,20 +776,35 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_skin()
 
     def refresh_skin(self, *_):
-        """Peau : carte des épaisseurs de silicone (case « Carte des épaisseurs ») ou couleur unie."""
+        """Peau : carte des épaisseurs de silicone (case « Carte des épaisseurs ») ou couleur unie.
+        Arêtes vives (> 30°) séparées : une pièce à angles droits garde des faces nettes, sans traînées."""
         if self.V is None:
             return
         if self.T is None:
             self.T = np.full(len(self.V), self.liner.value())
         self.skin["epaisseur"] = self.T
         lo, hi = float(self.T.min()), float(self.T.max())
-        if self.layer_boxes["carte"].isChecked():
+        if self.mode == "region" and self.cur_lab is not None:
+            # choix de la région : chaque côté du contour dans sa couleur, le contour en sombre
+            lab = self.cur_lab
+            big = np.argsort(-np.bincount(lab[lab >= 0]))
+            rank = np.full(lab.max() + 2, -1)
+            rank[big] = np.arange(len(big))
+            pal = np.array([[70, 140, 230], [80, 200, 120], [240, 170, 60], [200, 90, 200], [90, 200, 200]], np.uint8)
+            col = np.where(lab[:, None] >= 0, pal[np.clip(rank[lab], 0, len(pal) - 1)], [[60, 60, 60]]).astype(np.uint8)
+            self.skin["region"] = col
+            self.plotter.remove_scalar_bar("Silicone (mm)") if "Silicone (mm)" in self.plotter.scalar_bars else None
+            self.plotter.add_mesh(self.skin, name="peau", scalars="region", rgb=True, smooth_shading=True,
+                                  split_sharp_edges=True,
+                                  show_scalar_bar=False, specular=0.15)
+        elif self.layer_boxes["carte"].isChecked():
             self.plotter.add_mesh(self.skin, name="peau", scalars="epaisseur", cmap="viridis", smooth_shading=True,
+                                  split_sharp_edges=True,
                                   clim=[lo, max(lo + 0.5, hi)], specular=0.15,
                                   scalar_bar_args={"title": "Silicone (mm)", "fmt": "%.1f"})
         else:
             self.plotter.remove_scalar_bar("Silicone (mm)") if "Silicone (mm)" in self.plotter.scalar_bars else None
-            self.plotter.add_mesh(self.skin, name="peau", color="#d9c3a5", smooth_shading=True,
+            self.plotter.add_mesh(self.skin, name="peau", color="#d9c3a5", smooth_shading=True, split_sharp_edges=True,
                                   show_scalar_bar=False, specular=0.15)
         self.picker.InitializePickList()
         self.picker.AddPickList(self.plotter.renderer.actors["peau"])
@@ -832,6 +856,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cur_path, self.cur_lab = None, None
             self.btn_close.setEnabled(True)
             self._set_mode("zone", "Contour rouvert : ajouter ou retirer des points, puis « Fermer le tracé ».")
+            self.refresh_skin()
+            return
         elif self.cur_pts:
             self.cur_pts.pop()
         self._draw_marks()
@@ -842,7 +868,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         idx = Z.nearest_vertices(self.V, self.cur_pts)
         try:
-            path = Z.closed_path(self.G, idx)
+            ordre, _ = Z.order_points(self.G, idx)     # relie chaque point à ses plus proches, pas l'ordre des clics
+            self.cur_pts = [self.cur_pts[k] for k in ordre]
+            path = Z.closed_path(self.G, idx[ordre], ordre=False)
         except ValueError as e:
             self.say(str(e))
             return
@@ -851,9 +879,9 @@ class MainWindow(QtWidgets.QMainWindow):
         lab, sizes, bar = Z.regions(self.G, bar)
         self.cur_path, self.cur_lab = path, lab
         self.btn_close.setEnabled(False)
-        self._set_mode("region", f"Contour fermé : clic gauche dans la région à épaissir "
-                                 f"(à l'intérieur ou à l'extérieur du contour).")
-        self._draw_marks()
+        self._set_mode("region", "Contour fermé : les régions séparées par le contour sont colorées. "
+                                 "Clic gauche dans la région à épaissir.")
+        self.refresh_skin()
 
     def _zone_label(self, k, z):
         return f"Zone {k + 1} : {z['thick']:.1f} mm — {len(z['points'])} points"
@@ -968,6 +996,41 @@ class MainWindow(QtWidgets.QMainWindow):
                 acts[name].SetVisibility(vis.get(key, True))
         self.plotter.render()
 
+    # ------------------------------------------------------------------ envoi vers une autre appli
+    def _result_files(self, ext):
+        d = Path(self.result_dir or "")
+        return [d / f"{k}{ext}" for k, _, _ in PIECES if (d / f"{k}{ext}").exists()]
+
+    def _open_send_menu(self):
+        apps = liens.autres(".step")
+        apps += [a for a in liens.autres(".stl") if a["id"] not in {x["id"] for x in apps}]
+        if not apps:
+            QtWidgets.QMessageBox.information(
+                self, "Envoyer les pièces",
+                "Aucune appli compatible n'est enregistrée sur cet ordinateur.\n\n"
+                "Lancez une fois l'appli de destination (par exemple Atlas) : elle s'enregistre au démarrage "
+                "et apparaîtra ensuite ici, où qu'elle soit installée.")
+            return
+        m = self._send_menu
+        m.clear()
+        for fiche in apps:
+            for ext in (".step", ".stl"):
+                if ext in [e.lower() for e in fiche.get("ouvre", [])]:
+                    act = m.addAction(f"{fiche.get('nom', fiche['id'])} — pièces en {ext[1:].upper()}")
+                    act.triggered.connect(lambda _=False, fi=fiche, e=ext: self._send_to(fi, e))
+        m.exec(self.btn_send.mapToGlobal(QtCore.QPoint(0, self.btn_send.height())))
+
+    def _send_to(self, fiche, ext):
+        files = self._result_files(ext)
+        if not files:
+            self.say("Aucune pièce à envoyer dans ce format.")
+            return
+        try:
+            liens.envoyer(fiche, files)
+            self.say(f"{len(files)} pièce(s) envoyée(s) vers {fiche.get('nom', fiche['id'])}.")
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(self, "Envoi", f"Impossible de lancer {fiche.get('nom')} : {e}")
+
     # ------------------------------------------------------------------ projet
     def collect(self):
         params = {k: self._get(k) for _, _, it in GROUPS for k, _, _ in it}
@@ -984,14 +1047,16 @@ class MainWindow(QtWidgets.QMainWindow):
                     sortie=self.out_dir.text())
 
     def save_project(self):
-        p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Enregistrer le projet", str(ROOT / "projet.json"),
+        p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Enregistrer le projet", str(chemins.dossier_resultats() / "projet.json"),
                                                      "Projet (*.json)")
         if p:
             Path(p).write_text(json.dumps(self.collect(), indent=2, ensure_ascii=False), encoding="utf-8")
             self.say(f"Projet enregistré : {p}")
 
-    def load_project(self):
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Ouvrir un projet", str(ROOT), "Projet (*.json)")
+    def load_project(self, p=None):
+        if not p:
+            p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Ouvrir un projet", str(chemins.dossier_resultats()),
+                                                         "Projet (*.json)")
         if not p:
             return
         cfg = json.loads(Path(p).read_text(encoding="utf-8"))
@@ -1065,20 +1130,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.progress.setValue(0)
         self.summary.setText("")
         self.proc = QtCore.QProcess(self)
-        self.proc.setWorkingDirectory(str(ROOT))
+        self.proc.setWorkingDirectory(chemins.dossier_travail())
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
-        env.insert("MOULE_GPU", "1" if self.use_gpu.isChecked() else "0")
-        env.insert("MOULE_REMAILLAGE", "1" if self.uniform.isChecked() else "0")
+        env.insert("PYTHONUNBUFFERED", "1")      # progression lue au fil de l'eau (exécutable : pas de -u)
+        env.insert("MORPHEUS_GPU", "1" if self.use_gpu.isChecked() else "0")
+        env.insert("MORPHEUS_REMAILLAGE", "1" if self.uniform.isChecked() else "0")
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read_proc)
         self.proc.finished.connect(self._proc_done)
-        exe = Path(sys.executable)
-        if exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
-            exe = exe.parent / "python.exe"      # pythonw n'a pas de sortie : le journal serait vide
-        self.proc.start(str(exe), ["-u", "-m", "moule_manchon", "moule", cfg["entree"], "-o", str(out),
-                                   "--config", str(cfg_path)])
+        cmd = chemins.commande_calcul()
+        if sys.platform == "win32" and chemins.FIGE:     # calcul (console) sans fenêtre noire
+            try:
+                def _sans_console(a):
+                    a.flags |= 0x08000000                # CREATE_NO_WINDOW
+                self.proc.setCreateProcessArgumentsModifier(_sans_console)
+            except Exception:      # noqa: BLE001
+                pass
+        self.proc.start(cmd[0], cmd[1:] + ["moule", cfg["entree"], "-o", str(out), "--config", str(cfg_path)])
         self.t_start = time.time()
         self.result_dir = str(out)
         self.btn_run.setEnabled(False)
@@ -1118,6 +1188,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.progress.setValue(100)
         self.btn_open_dir.setEnabled(True)
+        self.btn_send.setEnabled(True)
         rep = json.loads((Path(self.result_dir) / "rapport.json").read_text(encoding="utf-8"))
         d = rep["dimensions_mm"]
         e = rep["epaisseur_silicone_ecart"]
@@ -1157,23 +1228,38 @@ class MainWindow(QtWidgets.QMainWindow):
             self.plotter.reset_camera()
 
 
-def main():
-    if sys.platform == "win32":     # icône propre dans la barre des tâches (sinon celle de Python)
-        try:
-            import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("moule_manchon.app")
-        except Exception:      # noqa: BLE001
-            pass
-    app = QtWidgets.QApplication(sys.argv)
-    app.setApplicationName("Moule de manchon")
+def demarrer(app, fichiers=(), ecran=None):
+    """Fenêtre principale (après l'écran de démarrage) ; ouvre un scan (STEP/STL) ou un projet (.json)."""
+    from . import __version__
     app.setWindowIcon(make_icon())
     w = MainWindow()
     w.setWindowIcon(make_icon())
+    if ecran is not None:
+        ecran.avancer(0.85, "Préparation de la vue 3D…")
     w.showMaximized()          # agrandie à l'ouverture (barre de titre et barre des tâches conservées)
-    if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
-        w.load(sys.argv[1])
-    sys.exit(app.exec())
+    if ecran is not None:
+        app.processEvents()
+        ecran.avancer(1.0, "Prêt")
+        ecran.close()
+        w.raise_()
+        w.activateWindow()
+    # fiche de liens : les autres applis compatibles peuvent nous envoyer des fichiers
+    liens.enregistrer("Morpheus", __version__, chemins.commande_appli(), [".step", ".stp", ".stl", ".json"],
+                      None if chemins.FIGE else chemins.ROOT)
+    fichiers = [f for f in fichiers if Path(f).exists()]
+    projets = [f for f in fichiers if Path(f).suffix.lower() == ".json"]
+    scans = [f for f in fichiers if Path(f).suffix.lower() in (".step", ".stp", ".stl")]
+    if projets:
+        w.load_project(projets[0])
+    elif scans:
+        w.load(scans[0])
+    code = app.exec()
+    sys.stdout and sys.stdout.flush()
+    os._exit(code)     # sortie directe : évite le nettoyage lent des bibliothèques natives
 
 
+def main():
+    from .demarrage import lancer
+    lancer(sys.argv[1:])
 if __name__ == "__main__":
     main()

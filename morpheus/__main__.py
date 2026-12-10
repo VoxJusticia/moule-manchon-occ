@@ -1,8 +1,11 @@
 """Épaississement réel de maillage (Python + OpenCascade).
 
-  python -m moule_manchon zones  PEAU.step  -o zones.json  [--base 3] [--epaisseur 6]
-  python -m moule_manchon epaissir PEAU.step -o sortie/moignon [--base 3] [--zones zones.json]
-  python -m moule_manchon voir sortie/moignon
+  python -m morpheus                      interface (écran de démarrage, puis fenêtre)
+  python -m morpheus scan.step            interface, scan ouvert
+  python -m morpheus verifier             contrôle rapide de l'installation
+  python -m morpheus zones  PEAU.step  -o zones.json  [--base 3] [--epaisseur 6]
+  python -m morpheus epaissir PEAU.step -o sortie/moignon [--base 3] [--zones zones.json]
+  python -m morpheus voir sortie/moignon
 """
 from __future__ import annotations
 
@@ -11,10 +14,46 @@ import json
 import sys
 
 
+COMMANDES = {"zones", "epaissir", "moule", "voir", "verifier", "-h", "--help"}
+
+
+def verifier():
+    """Contrôle rapide : bibliothèques, OpenCascade, décalage réel sur une sphère, GPU."""
+    import time
+    import numpy as np
+    from . import __version__, accel
+    t0 = time.time()
+    print(f"Morpheus {__version__} — Python {sys.version.split()[0]}, {sys.platform}")
+    import pyvista as pv
+    import vtk  # noqa: F401
+    import pyvistaqt  # noqa: F401
+    from . import app, demarrage  # noqa: F401   interface complète (modules chargés, sans ouvrir de fenêtre)
+    print("Interface : modules chargés")
+    from . import occtools as O
+    b = O.cut(O.box(0, 10, 0, 10, 0, 10), [O.box(2, 8, 2, 8, -1, 11)], checked=True)
+    vol = O.volume(b)
+    assert abs(vol - 640) < 1e-6, vol
+    print(f"OpenCascade : booléen OK ({vol:.1f} mm³)")
+    from .offset import offset_mesh
+    s = pv.Sphere(radius=10, theta_resolution=40, phi_resolution=40).triangulate()
+    V = np.asarray(s.points, float)
+    F = s.faces.reshape(-1, 4)[:, 1:].astype(np.int64)
+    Vo, Fo = offset_mesh(V, F, np.full(len(V), 2.0), h=0.5, log=lambda *a: None)[:2]
+    r = np.linalg.norm(Vo, axis=1)
+    assert 11.5 < r.mean() < 12.5, r.mean()
+    print(f"Décalage réel : sphère 10 mm + 2 mm -> rayon moyen {r.mean():.2f} mm")
+    print(f"Calcul : {accel.describe()}")
+    print(f"OK en {time.time() - t0:.1f} s")
+
+
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(prog="moule_manchon", description="Épaississement réel de maillage (OpenCascade)")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if not argv or argv[0] not in COMMANDES:        # pas de commande : interface (fichiers éventuels)
+        from .demarrage import lancer
+        return lancer(argv)
+    if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)   # progression visible tout de suite
+    ap = argparse.ArgumentParser(prog="morpheus", description="Épaississement réel de maillage (OpenCascade)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     z = sub.add_parser("zones", help="tracer des zones d'épaisseur dans une fenêtre 3D")
@@ -58,6 +97,8 @@ def main(argv=None):
                    help="faces des surfaces cavité et coque après décimation, défaut 40000")
     m.add_argument("--param", action="append", default=[], metavar="NOM=VALEUR",
                    help="toute autre valeur de DEFAULTS (ex. boltPitch=25, shell=3)")
+
+    sub.add_parser("verifier", help="contrôle rapide de l'installation (bibliothèques, OpenCascade, GPU)")
 
     v = sub.add_parser("voir", help="afficher le résultat et la carte d'épaisseur")
     v.add_argument("sortie", help="préfixe utilisé avec epaissir")
@@ -116,6 +157,8 @@ def main(argv=None):
             ap.error("hauteur de coupe obligatoire (--coupe ou params.zCut dans --config)")
         run_mold(a.entree, a.sortie, p, zones=zones, tubes=tubes, pas=pas, faces_organiques=nfo, axe=axe,
                  surfaces=surf)
+    elif a.cmd == "verifier":
+        verifier()
     elif a.cmd == "voir":
         from pathlib import Path
         from .gui import view

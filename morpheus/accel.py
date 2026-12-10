@@ -2,7 +2,7 @@
 
 Le GPU est facultatif : sans CuPy, sans carte NVIDIA ou avec un pilote trop ancien, tout passe
 automatiquement par le CPU (mêmes calculs, mêmes résultats). Variable d'environnement :
-    MOULE_GPU=0   force le CPU     (défaut : GPU si disponible)
+    MORPHEUS_GPU=0   force le CPU     (défaut : GPU si disponible)
 
 Installation du GPU (facultative, carte NVIDIA) :
     .venv\\Scripts\\python -m pip install "cupy-cuda13x[ctk]"
@@ -17,13 +17,32 @@ import numpy as np
 _STATE = {}
 
 
+def _cuda_embarque():
+    """Exécutable : CUDA (runtime, compilateur de noyaux, en-têtes) est livré dans _internal/nvidia."""
+    import sys
+    from pathlib import Path
+    if not getattr(sys, "frozen", False):
+        return
+    base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    cu = base / "nvidia" / "cu13"
+    if not cu.exists():
+        return
+    os.environ.setdefault("CUDA_PATH", str(cu))
+    for d in (cu / "bin" / "x86_64", cu / "bin", cu / "lib"):
+        if d.exists():
+            if hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(str(d))
+            os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
+
+
 def gpu():
     """Module CuPy si un GPU NVIDIA utilisable est présent (testé une fois), sinon None."""
     if "cp" in _STATE:
         return _STATE["cp"]
     cp = None
-    if os.environ.get("MOULE_GPU", "1").strip() not in ("0", "non", "false", "False"):
+    if os.environ.get("MORPHEUS_GPU", "1").strip() not in ("0", "non", "false", "False"):
         try:
+            _cuda_embarque()
             import cupy
             if cupy.cuda.runtime.getDeviceCount() > 0:
                 k = _kernel(cupy)                                    # compile et exécute un essai
@@ -34,7 +53,11 @@ def gpu():
                                np.int64(1), np.int64(1), out))
                 if abs(float(out[0]) - 1.0) < 1e-12:
                     cp = cupy
-        except Exception:      # noqa: BLE001  (pas de CuPy, pas de pilote, carte non prise en charge…)
+        except Exception as e:      # noqa: BLE001  (pas de CuPy, pas de pilote, carte non prise en charge…)
+            _STATE["raison"] = (f"{type(e).__name__}: {e}".splitlines() or ["?"])[0][:200]
+            if os.environ.get("MORPHEUS_DEBUG"):
+                import traceback
+                _STATE["raison"] += "\n" + traceback.format_exc()
             cp = None
     _STATE["cp"] = cp
     return cp
@@ -43,7 +66,8 @@ def gpu():
 def describe():
     cp = gpu()
     if cp is None:
-        return f"CPU ({os.cpu_count()} cœurs)"
+        why = _STATE.get("raison")
+        return f"CPU ({os.cpu_count()} cœurs)" + (f" — GPU indisponible : {why}" if why else "")
     name = cp.cuda.runtime.getDeviceProperties(0)["name"].decode()
     return f"GPU {name}"
 

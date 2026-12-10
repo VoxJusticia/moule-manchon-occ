@@ -656,7 +656,7 @@ def build_mold(V, F, p, T=None, tubes=(), pas=0.5, faces_organiques=40000, surfa
     # ---- partie organique : coque + anneau, congés par morphologie dans la grille
     log(f"Coque + anneau : congés {rin} mm (rentrants) / {rout} mm (externes)…")
     Vq, Fq = O.to_mesh(Pq, 0.02)
-    dbg = os.environ.get("MOULE_DEBUG")
+    dbg = os.environ.get("MORPHEUS_DEBUG")
     if dbg:   # entrées de l'étape organique et des booléens, pour la rejouer seule
         os.makedirs(dbg, exist_ok=True)
         np.savez(os.path.join(dbg, "organique.npz"), phi=fld["phi"], lo=fld["lo"], h=fld["h"], big=fld["big"],

@@ -18,5 +18,12 @@ projet*.json
 tests/
 ETAT_TRAVAUX.md
 
-# icône générée par moule_manchon.raccourci
-moule_manchon/*.ico
+# icône générée par morpheus.raccourci
+morpheus/*.ico
+
+# exécutables construits
+dist/
+build/
+packaging/icone.ico
+packaging/icone.icns
+build_log.txt

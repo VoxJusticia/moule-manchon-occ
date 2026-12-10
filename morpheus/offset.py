@@ -361,9 +361,9 @@ def remesh_uniform(V, F, target_tris, log=print):
     sommets reprojetés sur la surface d'origine. Plus simple à reprendre dans un logiciel de CAO
     que la décimation, qui étire les triangles sur les parois planes. None si pyacvd est absent."""
     import os
-    # facultatif (MOULE_REMAILLAGE=1) : à l'essai, la coque uniforme fait parfois échouer le premier
+    # facultatif (MORPHEUS_REMAILLAGE=1) : à l'essai, la coque uniforme fait parfois échouer le premier
     # assemblage OpenCascade (repli bien plus long) et amincit un peu la coque (2,99 mm pour 3)
-    if os.environ.get("MOULE_REMAILLAGE", "0").strip() not in ("1", "oui", "true"):
+    if os.environ.get("MORPHEUS_REMAILLAGE", "0").strip() not in ("1", "oui", "true"):
         return None
     try:
         import pyacvd

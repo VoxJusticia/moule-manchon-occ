@@ -26,18 +26,70 @@ def nearest_vertices(V, pts):
     return cKDTree(V).query(np.asarray(pts, float))[1]
 
 
-def closed_path(G, idx):
-    """Chemin fermé (plus courts chemins sur les arêtes) passant par les sommets idx."""
+def _tour(D):
+    """Ordre de visite le plus court (boucle fermée) : plus proche voisin depuis chaque départ, puis 2-opt
+    (supprime les croisements). Exact par énumération jusqu'à 8 points."""
+    n = len(D)
+    if n <= 3:
+        return list(range(n))
+
+    def length(t):
+        return sum(D[t[k], t[(k + 1) % n]] for k in range(n))
+
+    if n <= 8:
+        from itertools import permutations
+        return [0] + list(min(permutations(range(1, n)), key=lambda q: length((0,) + q)))
+    best = None
+    for s0 in range(n):
+        t, left = [s0], set(range(n)) - {s0}
+        while left:
+            j = min(left, key=lambda c: D[t[-1], c])
+            t.append(j)
+            left.remove(j)
+        improved = True
+        while improved:
+            improved = False
+            for i in range(n - 1):
+                for j in range(i + 2, n if i else n - 1):
+                    a, b, c, d = t[i], t[i + 1], t[j], t[(j + 1) % n]
+                    if D[a, c] + D[b, d] < D[a, b] + D[c, d] - 1e-9:
+                        t[i + 1:j + 1] = t[i + 1:j + 1][::-1]
+                        improved = True
+        if best is None or length(t) < length(best):
+            best = t
+    return best
+
+
+def order_points(G, idx):
+    """Ordre des points du contour : chaque point relié à ses plus proches (distance sur la peau),
+    pas dans l'ordre des clics. Renvoie (ordre, matrice des prédécesseurs)."""
+    idx = np.asarray(idx, np.int64)
+    D_all, pred = dijkstra(G, indices=idx, return_predecessors=True)
+    D = D_all[:, idx]
+    if not np.all(np.isfinite(D)):
+        raise ValueError("Points de zone non reliés sur la surface")
+    return _tour(D), pred
+
+
+def closed_path(G, idx, ordre=True):
+    """Chemin fermé (plus courts chemins sur les arêtes) passant par les sommets idx, reliés au plus proche
+    (ordre=True) ou dans l'ordre donné."""
+    idx = np.asarray(idx, np.int64)
+    if ordre:
+        t, pred = order_points(G, idx)
+    else:
+        _, pred = dijkstra(G, indices=idx, return_predecessors=True)
+        t = list(range(len(idx)))
     out = []
-    for k in range(len(idx)):
-        a, b = int(idx[k]), int(idx[(k + 1) % len(idx)])
-        _, pred = dijkstra(G, indices=a, return_predecessors=True)
-        if pred[b] < 0 and a != b:
+    for k in range(len(t)):
+        ia, ib = t[k], t[(k + 1) % len(t)]
+        a, b = int(idx[ia]), int(idx[ib])
+        if pred[ia, b] < 0 and a != b:
             raise ValueError("Points de zone non reliés sur la surface")
-        p = [b]
-        while p[-1] != a:
-            p.append(pred[p[-1]])
-        out.extend(p[::-1][:-1])
+        q = [b]
+        while q[-1] != a:
+            q.append(pred[ia, q[-1]])
+        out.extend(q[::-1][:-1])
     return np.array(out, np.int64)
 
 

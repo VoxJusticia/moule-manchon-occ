@@ -11,7 +11,9 @@ import numpy as np
 from . import io_occ, zones as Z
 from .offset import offset_mesh, decimate, point_mesh_distance
 
-CACHE = Path(__file__).resolve().parent.parent / ".cache"
+from .chemins import dossier_cache
+
+CACHE = dossier_cache()
 
 
 def load_skin(path, log=print):
@@ -19,7 +21,7 @@ def load_skin(path, log=print):
     path = Path(path)
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:16]
-    CACHE.mkdir(exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     cf = CACHE / f"{path.stem}_{key}.npz"
     if cf.exists():
         d = np.load(cf)

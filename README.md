@@ -1,4 +1,4 @@
-# Moule de manchon : épaississement réel de maillage et moule en CAO native
+# Morpheus : épaississement réel de maillage et moule en CAO native
 
 *English summary: [see below](#english).*
 
@@ -12,10 +12,15 @@ génère :
 Le silicone peut avoir une épaisseur variable (épaisseur de base plus des zones plus épaisses tracées sur
 la peau). Les pièces sortent en STEP (solides valides) et en STL.
 
-**Sans rien installer : [essayer la version web (v0) dans le navigateur](https://voxjusticia.github.io/moule-manchon-occ/).**
+**Application à télécharger (Windows, macOS, Linux) : [page de téléchargement](https://voxjusticia.github.io/morpheus/telecharger/).**
+Tout est inclus (Python, OpenCascade, calcul sur carte graphique NVIDIA), rien d'autre à installer.
+Sous Windows, le mini installateur pose l'appli pour votre compte seulement (sans droits administrateur) ;
+relancé, il propose de la mettre à jour ou de la désinstaller, et n'enlève que ce qu'il a lui-même posé.
+
+**Sans rien installer : [essayer la version web (v0) dans le navigateur](https://voxjusticia.github.io/morpheus/).**
 C'est la version de départ : elle épaissit en déplaçant la peau le long de ses normales, sans le vrai
 décalage ni la CAO native de la version Python. Le scan reste sur votre ordinateur, rien n'est envoyé.
-Son code est sur la branche [`gh-pages`](https://github.com/VoxJusticia/moule-manchon-occ/tree/gh-pages).
+Son code est sur la branche [`gh-pages`](https://github.com/VoxJusticia/morpheus/tree/gh-pages).
 
 C'est un outil qui me manquait pour mon propre travail. Je le partage tel quel, au cas où il serait utile
 à quelqu'un.
@@ -53,18 +58,19 @@ lisses) passent sur la carte graphique :
 Sans carte NVIDIA, ou sans cette installation, le calcul se fait sur tous les cœurs du processeur, avec
 exactement les mêmes résultats. Le moteur utilisé est indiqué au début du journal (« Calcul : GPU … » ou
 « Calcul : CPU … ») et dans le groupe « Calcul » de l'interface, où une case permet de s'en passer
-(`MOULE_GPU=0` en ligne de commande). Sur un portable, brancher le chargeur : sur batterie, Windows
+(`MORPHEUS_GPU=0` en ligne de commande). Sur un portable, brancher le chargeur : sur batterie, Windows
 bride fortement le processeur et la carte graphique.
 
 ## Interface graphique
 
-Double-cliquer sur **`Lancer l'application.bat`** (ou `.venv\Scripts\python -m moule_manchon.app`).
+Double-cliquer sur **`Lancer l'application.bat`** (ou `.venv\Scripts\python -m morpheus`, suivi
+éventuellement d'un scan ou d'un projet à ouvrir). Un écran de démarrage suit le chargement.
 
 Pour l'utiliser comme une application de bureau (icône sur le Bureau et dans le menu Démarrer, sans
 fenêtre de console), lancer une fois :
 
 ```
-.venv\Scripts\python -m moule_manchon.raccourci
+.venv\Scripts\python -m morpheus.raccourci
 ```
 
 Le raccourci peut ensuite être épinglé à la barre des tâches (clic droit > Épingler).
@@ -76,9 +82,14 @@ Le raccourci peut ensuite être épinglé à la barre des tâches (clic droit > 
   chose (la raison est affichée dessous).
 - Bouton **?** à côté de chaque réglage : schéma coté et explication. Les mêmes pages sont dans
   [docs/PARAMETRES.md](docs/PARAMETRES.md).
+- Bouton **Envoyer les pièces vers…** : ouvre les pièces générées dans une autre application compatible
+  (et inversement, une autre application peut envoyer un scan ici). Voir [docs/LIENS_APPLIS.md](docs/LIENS_APPLIS.md).
 - Vue 3D : clic gauche + glisser pour tourner, molette pour zoomer. Pour placer un point (contour d'une
   zone, région à épaissir, point d'injection) : choisir l'action, puis clic gauche **sans glisser** sur la
   peau. La zone sélectionnée dans la liste est entourée en rouge ; son épaisseur se modifie directement.
+- Zone : les points du contour sont reliés chacun à leurs plus proches voisins sur la peau, quel que soit
+  l'ordre des clics. Après « Fermer le tracé », les régions séparées par le contour sont colorées : un clic
+  dans l'une d'elles choisit celle à épaissir.
 - Case « Ombres » : assombrit les creux et les angles pour mieux lire le relief.
 - Aperçu : plan de coupe, contour de la section, support, ergots (en rouge si le plan de joint les
   coupe), plan de joint, carte des épaisseurs.
@@ -93,18 +104,18 @@ longue, n'utilise qu'un cœur du processeur).
 
 ```
 # tracer les zones d'épaisseur (fenêtre 3D) -> zones.json
-.venv\Scripts\python -m moule_manchon zones scan.step -o zones.json --base 3 --epaisseur 6
+.venv\Scripts\python -m morpheus zones scan.step -o zones.json --base 3 --epaisseur 6
 
 # épaissir seulement -> sortie/epaissi.stl, .step, _rapport.json
-.venv\Scripts\python -m moule_manchon epaissir scan.step -o sortie/epaissi --zones zones.json
+.venv\Scripts\python -m morpheus epaissir scan.step -o sortie/epaissi --zones zones.json
 
 # moule complet
-.venv\Scripts\python -m moule_manchon moule scan.step -o sortie/moule --coupe -250 --air --tube X,Y,Z --zones zones.json
+.venv\Scripts\python -m morpheus moule scan.step -o sortie/moule --coupe -250 --air --tube X,Y,Z --zones zones.json
 ```
 
 `moule` produit `moule_moignon` (noyau), `moule_final_A`, `moule_final_B` et `liner` (STEP et STL), ainsi
 que `rapport.json` (validité, dimensions, épaisseurs mesurées, avertissements). Toute valeur par défaut
-(voir `DEFAULTS` dans `moule_manchon/moule.py`) se change avec `--param nom=valeur`.
+(voir `DEFAULTS` dans `morpheus/moule.py`) se change avec `--param nom=valeur`.
 
 `zones.json` : voir `exemples/zone_exemple.json`. `select` vaut `"haut"`, `"bas"` ou une liste de points
 situés dans la région à épaissir ; `falloff: 0` = largeur de transition automatique.
@@ -137,7 +148,7 @@ Cadre, plaques, vis, tube, trous d'air et ergots sont de vraies faces (plans, cy
 congés OpenCascade. Les congés entre la coque à facettes et les pièces prismatiques sont calculés par
 morphologie mathématique (ouverture puis fermeture) dans une grille. Les booléens d'assemblage sont
 contrôlés (résultat non vide, valide, d'un seul tenant) avec des stratégies de repli.
-`MOULE_DEBUG=dossier` sauvegarde les étapes intermédiaires pour les rejouer.
+`MORPHEUS_DEBUG=dossier` sauvegarde les étapes intermédiaires pour les rejouer.
 
 ## Dépendances
 
@@ -149,6 +160,8 @@ contrôlés (résultat non vide, valide, d'un seul tenant) avec des stratégies 
 | NumPy, SciPy, scikit-image, Shapely | calcul, marching cubes, géométrie 2D | BSD |
 | [pyacvd](https://github.com/pyvista/pyacvd) | option : coque en triangles réguliers | MIT |
 | [CuPy](https://cupy.dev/) (facultatif) | calcul sur carte graphique NVIDIA | MIT |
+| Bibliothèques CUDA d'NVIDIA (exécutables Windows et Linux) | compilateur de noyaux, BLAS | redistribuables NVIDIA |
+| [PyInstaller](https://pyinstaller.org/), [Inno Setup](https://jrsoftware.org/isinfo.php) | construction des exécutables et de l'installateur | GPL avec exception / libre |
 
 ## Licence
 
@@ -159,7 +172,7 @@ mention de copyright et le texte de la licence.
 
 ## English
 
-*Moule de manchon* ("liner mold") is a personal tool written in Python + OpenCascade. From a closed 3D
+*Morpheus* ("liner mold") is a personal tool written in Python + OpenCascade. From a closed 3D
 scan of a residual limb (STEP or STL), it generates:
 
 - the **core** (the printable limb, with its support, locating pins and drain);
@@ -171,7 +184,7 @@ thickening is a true offset: every point of the skin is at least at its target d
 surface, and the resulting thickness is measured and reported. Parts are exported as STEP (valid solids)
 and STL.
 
-**Nothing to install: [try the web version (v0) in your browser](https://voxjusticia.github.io/moule-manchon-occ/).**
+**Nothing to install: [try the web version (v0) in your browser](https://voxjusticia.github.io/morpheus/).**
 It is the early version: it thickens by moving the skin along its normals, without the true offset or the
 native CAD of the Python version. Your scan stays on your computer, nothing is uploaded.
 
@@ -181,6 +194,11 @@ This is a tool I was missing for my own work. I share it as is, in case it helps
 > Anthropic), from my instructions, tests and feedback. I did not write a single line of it by hand.
 
 The interface, the messages and the code comments are in French.
+
+**Download the app (Windows, macOS, Linux): [download page](https://voxjusticia.github.io/morpheus/telecharger/).**
+Everything is included (Python, OpenCascade, NVIDIA GPU acceleration). On Windows, the small installer
+installs for your account only (no admin rights); run it again to update or uninstall, it only removes
+what it installed itself.
 
 ### Disclaimer
 
@@ -202,20 +220,23 @@ python -m venv .venv
 
 Optional, with an NVIDIA graphics card (recent driver): `.venv\Scripts\python -m pip install -r requirements-gpu.txt`.
 Distance computations then run on the GPU. Without it, everything runs on all CPU cores with exactly
-the same results (`MOULE_GPU=0` forces the CPU). On a laptop, plug in the charger: on battery, Windows
+the same results (`MORPHEUS_GPU=0` forces the CPU). On a laptop, plug in the charger: on battery, Windows
 throttles the CPU and GPU heavily.
 
 ### Usage
 
-- Graphical interface: double-click **`Lancer l'application.bat`** (or `.venv\Scripts\python -m moule_manchon.app`).
-  To get a desktop and Start menu shortcut, run once `.venv\Scripts\python -m moule_manchon.raccourci`.
+- Graphical interface: double-click **`Lancer l'application.bat`** (or `.venv\Scripts\python -m morpheus`,
+  optionally followed by a scan or project file to open).
+  To get a desktop and Start menu shortcut, run once `.venv\Scripts\python -m morpheus.raccourci`.
 - Each setting has a **?** button showing a dimensioned diagram; the same pages are in
   [docs/PARAMETRES.md](docs/PARAMETRES.md) (French and English). The check box in a group title adds or
   removes that part of the mold; "Générer" (generate) stays greyed out while something required is missing.
 - In the 3D view: left click + drag to rotate, wheel to zoom; to place a point (zone outline, injection
   point), choose the action, then left click **without dragging** on the skin.
+- Zones: outline points are joined to their nearest neighbours on the skin, whatever the click order. After
+  closing the outline, the regions it separates are coloured; click the one to thicken.
 - Command line: see [Ligne de commande](#ligne-de-commande) above (`zones`, `epaissir` = thicken,
-  `moule` = full mold). Any default value (`DEFAULTS` in `moule_manchon/moule.py`) can be changed with
+  `moule` = full mold). Any default value (`DEFAULTS` in `morpheus/moule.py`) can be changed with
   `--param name=value`.
 
 A full mold takes about 8 to 15 minutes depending on the scan and the machine (the CAD part, the longest

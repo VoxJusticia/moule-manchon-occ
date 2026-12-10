@@ -1,9 +1,9 @@
 """Raccourci « application de bureau » (Windows) : icône + raccourcis Bureau et menu Démarrer.
 
-    python -m moule_manchon.raccourci
+    python -m morpheus.raccourci
 
-Crée `moule_manchon/icone_v2.ico` (depuis icone_main.png, plusieurs tailles), puis un raccourci
-« Moule de manchon » sur le Bureau et dans le menu Démarrer. Le raccourci lance l'interface avec le
+Crée `morpheus/icone_v2.ico` (depuis icone_main.png, plusieurs tailles), puis un raccourci
+« Morpheus » sur le Bureau et dans le menu Démarrer. Le raccourci lance l'interface avec le
 Python de l'environnement (.venv), sans fenêtre de console.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 PKG = Path(__file__).resolve().parent
 ROOT = PKG.parent
-NOM = "Moule de manchon"
+NOM = "Morpheus"
 
 
 def write_ico(path, sizes=(16, 24, 32, 48, 64, 128, 256)):
@@ -68,8 +68,9 @@ def main():
     pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
     faits = []
     for nom in ("Desktop", "Programs"):
+        (_dossier(nom) / "Moule de manchon.lnk").unlink(missing_ok=True)   # ancien nom de l'appli
         lnk = _dossier(nom) / f"{NOM}.lnk"
-        creer_raccourci(lnk, pyw, "-m moule_manchon.app", ROOT, ico)
+        creer_raccourci(lnk, pyw, "-m morpheus", ROOT, ico)
         faits.append(lnk)
     print("Icône :", ico)
     for f in faits:
